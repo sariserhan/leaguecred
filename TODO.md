@@ -15,6 +15,11 @@ None.
       for eight weeks.
 - [ ] Sports Intel Run now button: `SPORTS_INTEL_GITHUB_TOKEN` is set (the
       owner's gh login, by choice); it works once cd893e3 is deployed.
+- [ ] Sports Intel live Evaluate: once this is deployed and a Sports Intel
+      snapshot built after it is saved (Neon back about 6 Dec), build a slip on
+      /admin/sports-intel, press Evaluate, and confirm the Live check card shows
+      ESPN's time. The page calls POST /admin/sports-intel/live, which needs the
+      new `connect-src 'self'` in the page's Content-Security-Policy.
 - [ ] Fix local `pnpm build`: the postgres container rejects the
       `leaguecred:leaguecred` login, so prerendering fails before any route is
       checked. Vercel builds are unaffected.

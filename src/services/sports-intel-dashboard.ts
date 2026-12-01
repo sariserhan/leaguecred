@@ -37,8 +37,9 @@ const HEADERS = {
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +
     // Logos, from the same hosts the site's own images use (next.config.ts).
     "img-src https://r2.thesportsdb.com https://www.thesportsdb.com https://media.api-sports.io https://crests.football-data.org https://upload.wikimedia.org https://a.espncdn.com; " +
-    // The page's Run now button posts back to this site, and nowhere else.
-    "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    // The page's Run now button posts back to this site, and nowhere else; its Evaluate
+    // button asks this site (never ESPN directly) for the slip's live prices.
+    "form-action 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 const NOTICES: Record<Exclude<SportsIntelSnapshot["state"], "ready">, string> = {
