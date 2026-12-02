@@ -1,6 +1,8 @@
+import { gzipSync } from "node:zlib";
+
 import { describe, expect, it } from "vitest";
 
-import { isSameOrigin, readSportsIntelDashboard, snapshotResponse, triggerSportsIntelRun } from "@/services/sports-intel-dashboard";
+import { isSameOrigin, pageOf, readSportsIntelDashboard, snapshotResponse, startSportsIntelDay, triggerSportsIntelRun } from "@/services/sports-intel-dashboard";
 
 function github(runs: Array<{ status: string }>, dispatchStatus = 204) {
   const calls: Array<{ url: string; method: string }> = [];
@@ -53,5 +55,31 @@ describe("the Sports Intel dashboard", () => {
     expect(isSameOrigin(new Headers({ origin: "https://www.leaguecred.com", host: "www.leaguecred.com" }))).toBe(true);
     expect(isSameOrigin(new Headers({ origin: "https://evil.example", host: "www.leaguecred.com" }))).toBe(false);
     expect(isSameOrigin(new Headers({ host: "www.leaguecred.com" }))).toBe(false);
+  });
+
+  it("reads a saved page in either form", () => {
+    expect(pageOf({ html: "<p>old</p>", html_gz: null })).toBe("<p>old</p>");
+    expect(pageOf({ html: null, html_gz: gzipSync("<p>new ✓</p>") })).toBe("<p>new ✓</p>");
+  });
+
+  it("starts each daily run once, on time, and leaves a day that already has one", async () => {
+    const calls: string[] = [];
+    const runsToday: Record<string, number> = { "daily-picks.yml": 0, "daily-collect.yml": 1 };
+    const request = (async (url: string, init?: RequestInit) => {
+      const workflow = /workflows\/([^/]+)\//.exec(url)![1]!;
+      calls.push(`${init?.method ?? "GET"} ${workflow}${url.includes("created=%3E%3D2026-12-02") ? " today" : ""}`);
+      if (url.endsWith("/dispatches")) return new Response(null, { status: 204 });
+      return Response.json({ total_count: runsToday[workflow] });
+    }) as typeof fetch;
+
+    expect(await startSportsIntelDay("token", new Date("2026-12-02T03:00Z"), request)).toEqual({ state: "checked", workflows: { "daily-picks.yml": "not-due", "daily-collect.yml": "not-due" } });
+    expect(calls).toEqual([]);
+
+    expect(await startSportsIntelDay("token", new Date("2026-12-02T05:00Z"), request)).toEqual({ state: "checked", workflows: { "daily-picks.yml": "started", "daily-collect.yml": "already-today" } });
+    expect(calls).toEqual(["GET daily-picks.yml today", "POST daily-picks.yml", "GET daily-collect.yml today"]);
+
+    const refused = (async (url: string) => (url.endsWith("/dispatches") ? new Response(null, { status: 403 }) : Response.json({ total_count: 0 }))) as typeof fetch;
+    await expect(startSportsIntelDay("token", new Date("2026-12-02T04:00Z"), refused)).rejects.toThrow(/403 starting daily-picks.yml/);
+    expect(await startSportsIntelDay(undefined)).toEqual({ state: "unconfigured" });
   });
 });

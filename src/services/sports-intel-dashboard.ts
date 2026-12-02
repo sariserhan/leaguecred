@@ -1,3 +1,5 @@
+import { gunzipSync } from "node:zlib";
+
 import postgres from "postgres";
 
 import { serverEnv } from "@/lib/env";
@@ -15,14 +17,35 @@ export type SportsIntelSnapshot =
   | { state: "unconfigured" };
 
 let client: ReturnType<typeof postgres> | null = null;
+/** The newest page this instance has read. A page is about 2.5 MB and changes once a day. */
+let cached: { id: string; html: string; builtAt: Date } | null = null;
 
+type SnapshotRow = { html: string | null; html_gz?: Uint8Array | null };
+
+/** A saved page as HTML. Sports Intel stores new pages gzipped (its migration 0019); older rows hold text. */
+export function pageOf(row: SnapshotRow) {
+  return row.html_gz ? gunzipSync(row.html_gz).toString("utf8") : (row.html ?? "");
+}
+
+/**
+ * The newest page. Each view first asks only which page is newest, a few bytes,
+ * and fetches the page itself only when it changed, so viewing the admin page
+ * does not spend the other project's database transfer allowance each time.
+ */
 export async function readSportsIntelDashboard(url = serverEnv.sportsIntelDashboardUrl): Promise<SportsIntelSnapshot> {
   if (!url) return { state: "unconfigured" };
   client ??= postgres(url, { max: 1, idle_timeout: 20, connect_timeout: 10, prepare: false });
 
-  const [row] = await client<Array<{ html: string; built_at: Date }>>`
-    select html, built_at from dashboard_snapshots order by built_at desc limit 1`;
-  return row ? { state: "ready", html: row.html, builtAt: row.built_at } : { state: "empty" };
+  const [newest] = await client<Array<{ id: string; built_at: Date }>>`
+    select id::text, built_at from dashboard_snapshots order by built_at desc limit 1`;
+  if (!newest) return { state: "empty" };
+  if (cached?.id !== newest.id) {
+    // select *, not a column list: it works before and after html_gz exists.
+    const [row] = await client<Array<SnapshotRow>>`select * from dashboard_snapshots where id = ${newest.id}`;
+    if (!row) return { state: "empty" };
+    cached = { id: newest.id, html: pageOf(row), builtAt: newest.built_at };
+  }
+  return { state: "ready", html: cached.html, builtAt: cached.builtAt };
 }
 
 /**
@@ -59,14 +82,17 @@ const WORKFLOW = "daily-collect.yml";
 
 export type RunState = "started" | "busy" | "failed" | "too-soon" | "unconfigured";
 
+const githubHeaders = (token: string) => ({ Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" });
+const workflowUrl = (workflow: string) => `https://api.github.com/repos/${REPOSITORY}/actions/workflows/${workflow}`;
+
 /**
  * Starts Sports Intel's daily collection, unless a run is already going or queued.
  * The token is fine-grained to that one repository's Actions, so this is all it can do.
  */
 export async function triggerSportsIntelRun(token = serverEnv.sportsIntelGithubToken, request: typeof fetch = fetch): Promise<RunState> {
   if (!token) return "unconfigured";
-  const headers = { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" };
-  const base = `https://api.github.com/repos/${REPOSITORY}/actions/workflows/${WORKFLOW}`;
+  const headers = githubHeaders(token);
+  const base = workflowUrl(WORKFLOW);
   try {
     const recent = await request(`${base}/runs?per_page=5`, { headers, cache: "no-store" });
     if (!recent.ok) return "failed";
@@ -78,6 +104,42 @@ export async function triggerSportsIntelRun(token = serverEnv.sportsIntelGithubT
     console.error("Could not start the Sports Intel run.", error);
     return "failed";
   }
+}
+
+/**
+ * Sports Intel's two daily workflows and the UTC hour from which each is due.
+ * GitHub's own schedule for them has fired 7 to 18 hours late, after the day's
+ * first games, so LeagueCred's hourly job starts them instead.
+ */
+export const SPORTS_INTEL_DAILY = [
+  { workflow: "daily-picks.yml", fromHour: 4 },
+  { workflow: "daily-collect.yml", fromHour: 5 },
+] as const;
+
+export type DailyState = "not-due" | "already-today" | "started";
+
+/**
+ * Starts each daily workflow that is due and has no run today, whatever that
+ * run's outcome. So a day gets one on-time run from here, and a failed one gets
+ * one retry from GitHub's late schedule (which skips itself after a success),
+ * never a run every hour. A dispatch GitHub refuses throws, so the job reports it.
+ */
+export async function startSportsIntelDay(token = serverEnv.sportsIntelGithubToken, now = new Date(), request: typeof fetch = fetch) {
+  if (!token) return { state: "unconfigured" as const };
+  const headers = githubHeaders(token);
+  const today = now.toISOString().slice(0, 10);
+  const out: Record<string, DailyState> = {};
+  for (const { workflow, fromHour } of SPORTS_INTEL_DAILY) {
+    if (now.getUTCHours() < fromHour) { out[workflow] = "not-due"; continue; }
+    const runs = await request(`${workflowUrl(workflow)}/runs?per_page=1&created=${encodeURIComponent(`>=${today}`)}`, { headers, cache: "no-store" });
+    if (!runs.ok) throw new Error(`GitHub answered ${runs.status} listing ${workflow} runs.`);
+    const { total_count: count } = (await runs.json()) as { total_count: number };
+    if (count > 0) { out[workflow] = "already-today"; continue; }
+    const dispatched = await request(`${workflowUrl(workflow)}/dispatches`, { method: "POST", headers, body: JSON.stringify({ ref: "main" }) });
+    if (dispatched.status !== 204) throw new Error(`GitHub answered ${dispatched.status} starting ${workflow}.`);
+    out[workflow] = "started";
+  }
+  return { state: "checked" as const, workflows: out };
 }
 
 /** A form post from this site carries this site's origin; anything else was sent from elsewhere. */

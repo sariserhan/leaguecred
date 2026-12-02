@@ -2,6 +2,7 @@ import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { runJobSteps } from "@/lib/job-steps";
 import { completeJobRun } from "@/services/job-run";
 import { synchronizeMatchResults } from "@/services/result-sync";
+import { startSportsIntelDay } from "@/services/sports-intel-dashboard";
 import { settlePendingPicks } from "@/services/settlement";
 
 export const maxDuration = 300;
@@ -18,6 +19,10 @@ export const maxDuration = 300;
 const steps = [
   ["results", () => synchronizeMatchResults()],
   ["settlement", () => settlePendingPicks()],
+  // Not LeagueCred's own work: starts the private Sports Intel project's daily
+  // runs on time, since GitHub's schedule for them fires hours late. Two GitHub
+  // requests an hour, one more on the hour a run starts.
+  ["sportsIntel", () => startSportsIntelDay()],
 ] as const;
 
 async function runResults(request: Request) {
