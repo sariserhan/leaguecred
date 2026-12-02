@@ -16,7 +16,12 @@ export type SportsIntelSnapshot =
   | { state: "empty" }
   | { state: "unconfigured" };
 
-let client: ReturnType<typeof postgres> | null = null;
+let shared: ReturnType<typeof postgres> | null = null;
+/** One small connection to the other database for this instance, through LeagueCred's own login there. */
+export function sportsIntelClient(url: string) {
+  shared ??= postgres(url, { max: 1, idle_timeout: 20, connect_timeout: 10, prepare: false });
+  return shared;
+}
 /** The newest page this instance has read. A page is about 2.5 MB and changes once a day. */
 let cached: { id: string; html: string; builtAt: Date } | null = null;
 
@@ -34,7 +39,7 @@ export function pageOf(row: SnapshotRow) {
  */
 export async function readSportsIntelDashboard(url = serverEnv.sportsIntelDashboardUrl): Promise<SportsIntelSnapshot> {
   if (!url) return { state: "unconfigured" };
-  client ??= postgres(url, { max: 1, idle_timeout: 20, connect_timeout: 10, prepare: false });
+  const client = sportsIntelClient(url);
 
   const [newest] = await client<Array<{ id: string; built_at: Date }>>`
     select id::text, built_at from dashboard_snapshots order by built_at desc limit 1`;
