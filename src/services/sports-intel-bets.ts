@@ -12,7 +12,8 @@ import { sportsIntelClient } from "@/services/sports-intel-dashboard";
  * add to and never read; LeagueCred's own data is not involved.
  */
 /** The fee rates the page may use per exchange: taker, then maker (the page's BOOKS). */
-const EXCHANGES: Record<string, number[]> = { kalshi: [0.07, 0.0175], polymarket: [0.05, 0] };
+// Polymarket US: 0.11 for app takers at the lowest volume tier (0.05 was the international rate).
+const EXCHANGES: Record<string, number[]> = { kalshi: [0.07, 0.0175], polymarket: [0.11, 0.05, 0] };
 const BOOKS = new Set(["betmgm", "draftkings", "other", ...Object.keys(EXCHANGES)]);
 const CENTS = /^(\d{1,2}(?:\.\d)?)¢$/;
 const SPORTS = new Set(["soccer", "basketball", "hockey", "football", "baseball"]);

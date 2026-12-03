@@ -21,8 +21,8 @@ describe("a bet saved from the Sports Intel page", () => {
     const parsed = parsePlacedBet({ book: "kalshi", slip_american: null, slip_price: null, stake: null, legs: [trade] })!;
     expect(parsed.legs[0]).toMatchObject({ shown: "62¢", price: 1.6129, fee_rate: 0.07, spent: 31, fee_paid: 0.83, maker: false });
     expect(parsed.legs[0]!.net).toBeCloseTo(50 / 31.83, 4);
-    const estimate = parsePlacedBet({ book: "polymarket", legs: [{ ...trade, shown: "50¢", fee_rate: 0.05, spent: null, fee_paid: null }] })!;
-    expect(estimate.legs[0]!.net).toBeCloseTo(1 / (0.5 + 0.05 * 0.25), 4);
+    const estimate = parsePlacedBet({ book: "polymarket", legs: [{ ...trade, shown: "50¢", fee_rate: 0.11, spent: null, fee_paid: null }] })!;
+    expect(estimate.legs[0]!.net).toBeCloseTo(1 / (0.5 + 0.11 * 0.25), 4);
     for (const bad of [
       { book: "kalshi", legs: [{ ...trade, fee_rate: 0.5 }] }, { book: "kalshi", legs: [{ ...trade, shown: "-450" }] }, { book: "kalshi", legs: [{ ...trade, shown: "100¢" }] },
       { book: "kalshi", slip_american: "+950", legs: [trade] }, { book: "kalshi", stake: 5, legs: [trade] }, { book: "kalshi", legs: [{ ...trade, spent: -1 }] },
