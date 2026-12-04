@@ -20,6 +20,12 @@ None.
       /admin/sports-intel, press Evaluate, and confirm the Live check card shows
       ESPN's time. The page calls POST /admin/sports-intel/live, which needs the
       new `connect-src 'self'` in the page's Content-Security-Policy.
+- [ ] Sports Intel slip on every device: once deployed (migration 0038 adds
+      sports_intel_slips) and a Sports Intel snapshot built after it is saved,
+      pick a leg on the computer and confirm the phone shows it. The page calls
+      GET/PUT /admin/sports-intel/slip (same origin, so the CSP allows it).
+- [ ] The leaderboard integration test "carries the handle to link with" fails
+      on a freshly seeded test database, with or without the slip change (4 Dec).
 - [ ] Fix local `pnpm build`: the postgres container rejects the
       `leaguecred:leaguecred` login, so prerendering fails before any route is
       checked. Vercel builds are unaffected.

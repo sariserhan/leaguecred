@@ -657,6 +657,14 @@ export const specialistLockNotifications = pgTable("specialist_lock_notification
   index("specialist_lock_notifications_matchweek_id_idx").on(table.matchweekId),
 ]);
 
+// The slip being built on the Sports Intel admin page, one per admin, so it is the same on every
+// device. Only leg keys are kept ("game id|market|side|line"); the page looks up prices itself.
+export const sportsIntelSlips = pgTable("sports_intel_slips", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  legs: jsonb("legs").$type<string[]>().notNull(),
+  updatedAt,
+});
+
 export const featureFlags = pgTable("feature_flags", {
   key: text("key").primaryKey(),
   label: text("label").notNull(),
