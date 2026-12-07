@@ -144,7 +144,34 @@ export async function startSportsIntelDay(token = serverEnv.sportsIntelGithubTok
     if (dispatched.status !== 204) throw new Error(`GitHub answered ${dispatched.status} starting ${workflow}.`);
     out[workflow] = "started";
   }
+  out[SPORTS_INTEL_REFRESH.workflow] = await startRefresh(headers, now, today, request);
   return { state: "checked" as const, workflows: out };
+}
+
+/**
+ * Sports Intel's midday refresh, which rebuilds the page from the newest prices and
+ * line-ups, and the UTC hours of its five runs a day. GitHub fires its schedule for
+ * these about eight hours late, so the day's refreshes all landed in the evening.
+ */
+export const SPORTS_INTEL_REFRESH = { workflow: "midday-refresh.yml", hours: [10, 13, 16, 18, 19] } as const;
+
+/**
+ * Starts one refresh when fewer have been started on demand today than the slots
+ * that have come round, so a slot missed is caught up the next hour, one at a time.
+ * Runs from GitHub's late schedule are not counted: the workflow skips those itself
+ * once the day has had five.
+ */
+async function startRefresh(headers: Record<string, string>, now: Date, today: string, request: typeof fetch): Promise<DailyState> {
+  const due = SPORTS_INTEL_REFRESH.hours.filter((hour) => now.getUTCHours() >= hour).length;
+  if (due === 0) return "not-due";
+  const url = workflowUrl(SPORTS_INTEL_REFRESH.workflow);
+  const runs = await request(`${url}/runs?per_page=1&event=workflow_dispatch&created=${encodeURIComponent(`>=${today}`)}`, { headers, cache: "no-store" });
+  if (!runs.ok) throw new Error(`GitHub answered ${runs.status} listing ${SPORTS_INTEL_REFRESH.workflow} runs.`);
+  const { total_count: count } = (await runs.json()) as { total_count: number };
+  if (count >= due) return "already-today";
+  const dispatched = await request(`${url}/dispatches`, { method: "POST", headers, body: JSON.stringify({ ref: "main" }) });
+  if (dispatched.status !== 204) throw new Error(`GitHub answered ${dispatched.status} starting ${SPORTS_INTEL_REFRESH.workflow}.`);
+  return "started";
 }
 
 /** A form post from this site carries this site's origin; anything else was sent from elsewhere. */

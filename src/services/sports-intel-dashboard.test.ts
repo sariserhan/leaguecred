@@ -72,14 +72,37 @@ describe("the Sports Intel dashboard", () => {
       return Response.json({ total_count: runsToday[workflow] });
     }) as typeof fetch;
 
-    expect(await startSportsIntelDay("token", new Date("2026-12-02T03:00Z"), request)).toEqual({ state: "checked", workflows: { "daily-picks.yml": "not-due", "daily-collect.yml": "not-due" } });
+    expect(await startSportsIntelDay("token", new Date("2026-12-02T03:00Z"), request)).toEqual({ state: "checked", workflows: { "daily-picks.yml": "not-due", "daily-collect.yml": "not-due", "midday-refresh.yml": "not-due" } });
     expect(calls).toEqual([]);
 
-    expect(await startSportsIntelDay("token", new Date("2026-12-02T05:00Z"), request)).toEqual({ state: "checked", workflows: { "daily-picks.yml": "started", "daily-collect.yml": "already-today" } });
+    expect(await startSportsIntelDay("token", new Date("2026-12-02T05:00Z"), request)).toEqual({ state: "checked", workflows: { "daily-picks.yml": "started", "daily-collect.yml": "already-today", "midday-refresh.yml": "not-due" } });
     expect(calls).toEqual(["GET daily-picks.yml today", "POST daily-picks.yml", "GET daily-collect.yml today"]);
 
     const refused = (async (url: string) => (url.endsWith("/dispatches") ? new Response(null, { status: 403 }) : Response.json({ total_count: 0 }))) as typeof fetch;
     await expect(startSportsIntelDay("token", new Date("2026-12-02T04:00Z"), refused)).rejects.toThrow(/403 starting daily-picks.yml/);
     expect(await startSportsIntelDay(undefined)).toEqual({ state: "unconfigured" });
+  });
+
+  it("starts the midday refreshes on time, one an hour, counting only the ones it started", async () => {
+    const calls: string[] = [];
+    let dispatched = 1;
+    const request = (async (url: string, init?: RequestInit) => {
+      if (!url.includes("midday-refresh")) return url.endsWith("/dispatches") ? new Response(null, { status: 204 }) : Response.json({ total_count: 1 });
+      calls.push(`${init?.method ?? "GET"}${url.includes("event=workflow_dispatch") ? " dispatched" : ""}`);
+      if (url.endsWith("/dispatches")) { dispatched += 1; return new Response(null, { status: 204 }); }
+      return Response.json({ total_count: dispatched });
+    }) as typeof fetch;
+    const at = async (time: string) => (await startSportsIntelDay("token", new Date(`2026-12-02T${time}Z`), request) as { workflows: Record<string, string> }).workflows["midday-refresh.yml"];
+
+    expect(await at("09:30")).toBe("not-due");
+    expect(calls).toEqual([]);
+    expect(await at("10:05")).toBe("already-today");       // one started on demand today already
+    expect(await at("13:05")).toBe("started");
+    expect(await at("13:30")).toBe("already-today");
+    expect(await at("19:05")).toBe("started");              // 16 and 18 were missed: caught up one an hour
+    expect(await at("20:05")).toBe("started");
+    expect(await at("21:05")).toBe("started");
+    expect(await at("22:05")).toBe("already-today");        // five a day
+    expect(calls.filter((c) => c === "POST")).toHaveLength(4);
   });
 });

@@ -20,8 +20,8 @@ const steps = [
   ["results", () => synchronizeMatchResults()],
   ["settlement", () => settlePendingPicks()],
   // Not LeagueCred's own work: starts the private Sports Intel project's daily
-  // runs on time, since GitHub's schedule for them fires hours late. Two GitHub
-  // requests an hour, one more on the hour a run starts.
+  // runs and its five midday refreshes on time, since GitHub's schedule for them
+  // fires hours late. Three GitHub requests an hour, one more on the hour a run starts.
   ["sportsIntel", () => startSportsIntelDay()],
 ] as const;
 
