@@ -90,13 +90,15 @@ function exchangeLeg(l: Record<string, unknown>, rates: number[]) {
   return { shown: l.shown as string, price: Number((1 / p).toFixed(4)), net: Number(net.toFixed(4)), fee_rate: l.fee_rate, spent, fee_paid: fee, maker: l.maker === true };
 }
 
-/** Saves the bet in Sports Intel's database; null when that database is not configured. */
+/**
+ * Saves the bet in Sports Intel's database; null when that database is not configured. The row is
+ * not asked back (no `returning`): returning a column reads it, and this login may only insert.
+ */
 export async function savePlacedBet(bet: PlacedBet, url = serverEnv.sportsIntelDashboardUrl) {
   if (!url) return null;
   const sql = sportsIntelClient(url);
-  const [row] = await sql<Array<{ id: string; placed_at: Date }>>`
+  await sql`
     insert into placed_bets (book, slip_american, slip_price, stake, legs)
-    values (${bet.book}, ${bet.slip_american}, ${bet.slip_price}, ${bet.stake}, ${sql.json(bet.legs)})
-    returning id::text, placed_at`;
-  return { id: row!.id, placedAt: row!.placed_at.toISOString() };
+    values (${bet.book}, ${bet.slip_american}, ${bet.slip_price}, ${bet.stake}, ${sql.json(bet.legs)})`;
+  return { placedAt: new Date().toISOString() };
 }

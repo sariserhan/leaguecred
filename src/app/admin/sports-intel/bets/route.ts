@@ -18,8 +18,7 @@ export async function POST(request: Request) {
     if (!saved) return Response.json({ error: "The Sports Intel database is not configured." }, { status: 503, headers: NO_STORE });
     return Response.json(saved, { status: 201, headers: NO_STORE });
   } catch (error) {
-    // Most likely the other database has not had migration 0020 yet, so its table or grant is missing.
     console.error("sports-intel bet not saved", error instanceof Error ? error.message : error);
-    return Response.json({ error: "The bet could not be saved. Has Sports Intel's database had migration 0020?" }, { status: 502, headers: NO_STORE });
+    return Response.json({ error: "The bet could not be saved: Sports Intel's database refused it." }, { status: 502, headers: NO_STORE });
   }
 }
