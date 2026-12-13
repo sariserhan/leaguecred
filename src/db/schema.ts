@@ -665,6 +665,17 @@ export const sportsIntelSlips = pgTable("sports_intel_slips", {
   updatedAt,
 });
 
+export const sportsIntelFollows = pgTable("sports_intel_follows", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  source: text("source").notNull(),
+  title: text("title").notNull(),
+  legs: jsonb("legs").$type<unknown[]>().notNull(),
+  results: jsonb("results").$type<Record<string, unknown>>().notNull().default({}),
+  followedAt: timestamp("followed_at", { withTimezone: true }).notNull().defaultNow(),
+  stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+}, (table) => [index("sports_intel_follows_user_idx").on(table.userId, table.followedAt)]);
+
 export const featureFlags = pgTable("feature_flags", {
   key: text("key").primaryKey(),
   label: text("label").notNull(),

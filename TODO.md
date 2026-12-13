@@ -6,6 +6,12 @@ None.
 
 ## Next
 
+- [ ] Sports Intel Following (13 Dec): migration 0039 adds sports_intel_follows
+      (slips the admin follows on the Sports Intel page, per admin, each leg kept whole,
+      results written back as the page settles them; stopping stamps stopped_at) and
+      /admin/sports-intel/follows (GET, POST follow, PATCH results, DELETE stop; admin only,
+      writes same-origin only). Deploy this, with its migration, before Sports Intel's page
+      that uses it is published, or its Following tab cannot read the follows.
 - [ ] After pushing the ESPN month fix: run the nightly sync once (or wait for
       04:00 UTC) and confirm every league has fixtures past mid-September again,
       the Premier League's next round shows, and overdue matches settle. ESPN
