@@ -27,7 +27,7 @@ const CACHE_MAX = 300;
 
 export type BoardRequest = { sport: string; league: string; date: string };
 export type ScoreEvent = { id: string; home: string; away: string; kickoff: string; state: string | null; detail: string | null; done: boolean; hs: number | null; as: number | null };
-type Entry = any; // eslint-disable-line @typescript-eslint/no-explicit-any -- ESPN's JSON, read defensively
+export type Entry = any; // eslint-disable-line @typescript-eslint/no-explicit-any -- ESPN's JSON, read defensively
 
 const dayOf = (date: string) => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)));
 export const boardKey = (b: BoardRequest) => `${b.sport}/${b.league}/${b.date}`;
@@ -79,17 +79,18 @@ export function scoreboardUrl(b: BoardRequest) {
   return `${SITE}/${b.sport}/${encodeURIComponent(b.league)}/scoreboard?dates=${b.date}&limit=1000${group ? `&groups=${group}` : ""}`;
 }
 
-/** Each scoreboard's latest read (or the one under way), per server instance; a failed read is not kept. */
-export type ScoresCache = Map<string, { at: number; read: Promise<ScoreEvent[] | null> }>;
+/** Each scoreboard's latest read (or the one under way), per server instance, as ESPN sent it; a
+ * failed read is not kept. The Scores tab's day view shares these reads. */
+export type ScoresCache = Map<string, { at: number; read: Promise<Entry | null> }>;
 const shared: ScoresCache = new Map();
 
-function readShared(b: BoardRequest, request: typeof fetch, cache: ScoresCache, now: number) {
-  const url = scoreboardUrl(b);
+/** ESPN's JSON at url, shared with any read of it in the last 45 seconds; null if ESPN did not answer. */
+export function readSharedJson(url: string, request: typeof fetch, cache: ScoresCache = shared, now = Date.now()): Promise<Entry | null> {
   const hit = cache.get(url);
   if (hit && now - hit.at < SHARE_MS) return hit.read;
-  const read = readOne(b, request).then((events) => {
-    if (events === null && cache.get(url)?.read === read) cache.delete(url);
-    return events;
+  const read: Promise<Entry | null> = readJson(url, request).then((json) => {
+    if (json === null && cache.get(url)?.read === read) cache.delete(url);
+    return json;
   });
   cache.delete(url);
   cache.set(url, { at: now, read });
@@ -97,11 +98,11 @@ function readShared(b: BoardRequest, request: typeof fetch, cache: ScoresCache, 
   return read;
 }
 
-async function readOne(b: BoardRequest, request: typeof fetch): Promise<ScoreEvent[] | null> {
+async function readJson(url: string, request: typeof fetch): Promise<Entry | null> {
   try {
-    const response = await request(scoreboardUrl(b), { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: "application/json" } });
+    const response = await request(url, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: "application/json" } });
     if (!response.ok) return null;
-    return eventsOf(await response.json());
+    return await response.json();
   } catch {
     return null;
   }
@@ -113,7 +114,7 @@ export async function readScores(boards: BoardRequest[], request: typeof fetch =
   const out: Record<string, ScoreEvent[] | null> = {};
   const queue = [...boards];
   await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, async () => {
-    for (let b = queue.shift(); b; b = queue.shift()) out[boardKey(b)] = await readShared(b, request, cache, now);
+    for (let b = queue.shift(); b; b = queue.shift()) { const json = await readSharedJson(scoreboardUrl(b), request, cache, now); out[boardKey(b)] = json === null ? null : eventsOf(json); }
   }));
   return { checkedAt: new Date().toISOString(), boards: out };
 }
