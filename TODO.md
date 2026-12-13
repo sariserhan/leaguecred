@@ -12,6 +12,8 @@ None.
       score, commentary, TV and the rest). Admin only, same origin, nothing stored. Deploy before
       Sports Intel's page with the tab is published, or the tab cannot read. A day is ~60 ESPN
       reads and ~215 KB before compression; watch invocations and ESPN refusals as above.
+      Also /admin/sports-intel/news (ESPN's news feeds for up to 12 leagues, newest first) and,
+      in /match, the league table, past meetings, assists, card reasons and substitution minutes.
 - [ ] Sports Intel live scores every minute (13 Dec): the page now checks every minute while one
       of its games is in play (else every 15 minutes), so /admin/sports-intel/scores shares each
       ESPN scoreboard read for 45 seconds per server instance (open tabs fetch it once; a failed

@@ -100,7 +100,7 @@ export function matchesOf(board: Entry, sport: string, league: string): Match[] 
     for (const d of c?.details ?? []) {
       const red = d?.redCard === true;
       if (!(d?.scoringPlay === true || red) || d?.shootout === true) continue;
-      const who = text(d?.athletesInvolved?.[0]?.shortName) ?? text(d?.athletesInvolved?.[0]?.displayName) ?? "";
+      const who = text(d?.athletesInvolved?.[0]?.shortName) ?? text(d?.athletesInvolved?.[0]?.displayName) ?? (red ? "Red card" : "Goal");
       marks.push({ side: String(d?.team?.id ?? "") === homeId ? "home" : "away", clock: text(d?.clock?.displayValue) ?? "", who, kind: red ? "red" : d?.ownGoal ? "og" : d?.penaltyKick ? "pen" : "goal" });
     }
     out.push({
@@ -128,8 +128,10 @@ export async function readDay(date: string, leagues: League[], request: typeof f
 }
 
 export type Row = { label: string; home: string; away: string };
-export type Moment = { clock: string; side: "home" | "away" | null; kind: string; text: string; score?: string };
-export type Player = { name: string; jersey: string | null; pos: string | null; off: boolean; on: boolean };
+export type Moment = { clock: string; side: "home" | "away" | null; kind: string; text: string; score?: string; assist?: string; reason?: string };
+export type Player = { name: string; jersey: string | null; pos: string | null; off: boolean; on: boolean; at?: string; goals?: number; card?: "yellow" | "red" };
+export type Standing = { rank: number; team: string; logo: string | null; played: string; won: string; drawn: string; lost: string; diff: string; points: string; mine: boolean };
+export type Meeting = { date: string; home: string; away: string; hs: string; as: string; comp: string | null };
 export type Box = { labels: string[]; rows: Array<{ name: string; starter: boolean; stats: string[] }> };
 export type MatchDetail = {
   match: Match; periods: { home: string[]; away: string[] } | null;
@@ -138,7 +140,7 @@ export type MatchDetail = {
   lineups: { home: { formation: string | null; starters: Player[]; subs: Player[] }; away: { formation: string | null; starters: Player[]; subs: Player[] } } | null;
   box: { home: Box; away: Box } | null; leaders: { home: Array<[string, string, string]>; away: Array<[string, string, string]> } | null;
   injuries: { home: Array<[string, string]>; away: Array<[string, string]> } | null;
-  form: { home: string[]; away: string[] } | null; h2h: string | null; winChance: number | null;
+  form: { home: string[]; away: string[] } | null; h2h: string | null; meetings: Meeting[]; table: { name: string | null; rows: Standing[] } | null; winChance: number | null;
   line: string | null; news: Array<{ headline: string; link: string | null }>; link: string | null;
 };
 
@@ -183,8 +185,13 @@ export function detailOf(summary: Entry, sport: string, league: string, id: stri
       const kind = k?.ownGoal ? "og" : MOMENT_KINDS.find(([re]) => re.test(type))?.[1];
       if (!kind) continue;
       const names = (k?.participants ?? []).map((p: Entry) => text(p?.athlete?.displayName)).filter(Boolean);
-      const line = kind === "sub" && names.length >= 2 ? `${names[0]} on for ${names[1]}` : names.join(", ") || text(k?.shortText) || text(k?.text) || "";
-      moments.push({ clock: text(k?.clock?.displayValue) ?? "", side: sideOfTeam(k?.team?.id), kind, text: line });
+      const scoring = kind === "goal" || kind === "pen" || kind === "og";
+      // A goal lists its scorer, then any assist; a substitution the player on, then the one off.
+      const line = kind === "sub" && names.length >= 2 ? `${names[0]} on for ${names[1]}` : (scoring ? names[0] : names.join(", ")) || text(k?.shortText) || text(k?.text) || "";
+      const said = text(k?.text) ?? "";
+      const assist = /Assisted by ([^.]+?)(?: with | following |\.|$)/.exec(said)?.[1] ?? (scoring ? names[1] : undefined);
+      const reason = kind === "yellow" || kind === "red" ? /\bfor (?:a |an )?(.+?)\.?$/.exec(said)?.[1] : undefined;
+      moments.push({ clock: text(k?.clock?.displayValue) ?? "", side: sideOfTeam(k?.team?.id), kind, text: line, ...(assist ? { assist } : {}), ...(reason ? { reason } : {}) });
     }
   } else if (sport !== "basketball") {
     for (const p of (summary?.plays ?? summary?.scoringPlays ?? []).filter((p: Entry) => p?.scoringPlay === true)) {
@@ -220,11 +227,27 @@ export function detailOf(summary: Entry, sport: string, league: string, id: stri
   }
 
   let lineups: MatchDetail["lineups"] = null;
+  /** When each player came on or went off, from the substitutions. */
+  const swaps = new Map<string, string>();
+  for (const k of summary?.keyEvents ?? []) {
+    if (!/substitution/.test(String(k?.type?.type ?? ""))) continue;
+    for (const p of k?.participants ?? []) { const n = text(p?.athlete?.displayName); if (n && !swaps.has(n)) swaps.set(n, text(k?.clock?.displayValue) ?? ""); }
+  }
   const rosters: Entry[] = summary?.rosters ?? [];
   if (sport === "soccer" && rosters.length === 2 && rosters.some((r) => (r?.roster ?? []).length)) {
     const pick = (r: Entry) => {
       const roster: Entry[] = r?.roster ?? [];
-      const player = (p: Entry): Player => ({ name: text(p?.athlete?.displayName) ?? "", jersey: text(p?.jersey), pos: text(p?.position?.abbreviation), off: p?.subbedOut === true, on: p?.subbedIn === true });
+      const player = (p: Entry): Player => {
+        const name = text(p?.athlete?.displayName) ?? "";
+        const out: Player = { name, jersey: text(p?.jersey), pos: text(p?.position?.abbreviation), off: p?.subbedOut === true, on: p?.subbedIn === true };
+        const at = swaps.get(name);
+        if (at) out.at = at;
+        const goals = moments.filter((m) => ["goal", "pen"].includes(m.kind) && m.text === name).length;
+        if (goals) out.goals = goals;
+        const card = moments.some((m) => m.kind === "red" && m.text === name) ? "red" : moments.some((m) => m.kind === "yellow" && m.text === name) ? "yellow" : null;
+        if (card) out.card = card;
+        return out;
+      };
       return { formation: text(r?.formation), starters: roster.filter((p) => p?.starter === true).map(player), subs: roster.filter((p) => p?.starter !== true).map(player) };
     };
     const h = rosters.find((r) => r?.homeAway === "home") ?? rosters[0];
@@ -261,13 +284,28 @@ export function detailOf(summary: Entry, sport: string, league: string, id: stri
     .map((e: Entry) => text(e?.gameResult)).filter(Boolean) as string[];
   const form = (summary?.lastFiveGames ?? []).length ? { home: formOf(homeId), away: formOf(awayId) } : null;
 
+  const group = summary?.standings?.groups?.[0];
+  const names = new Set([match.home.name, match.away.name].filter(Boolean));
+  const stat = (e: Entry, name: string) => String((e?.stats ?? []).find((x: Entry) => x?.name === name)?.displayValue ?? "");
+  const rows: Standing[] = (group?.standings?.entries ?? []).map((e: Entry, i: number) => ({
+    rank: Number(stat(e, "rank")) || i + 1, team: typeof e?.team === "string" ? e.team : text(e?.team?.displayName) ?? "", logo: espnHref(typeof e?.logo === "string" ? e.logo : e?.logo?.[0]?.href, ESPN_IMAGE),
+    played: stat(e, "gamesPlayed"), won: stat(e, "wins"), drawn: stat(e, "ties"), lost: stat(e, "losses"), diff: stat(e, "pointDifferential"), points: stat(e, "points"),
+    mine: false,
+  })).filter((r: Standing) => r.team);
+  for (const r of rows) r.mine = names.has(r.team) || [match.home.short, match.away.short].includes(r.team);
+  const table = rows.length ? { name: text(group?.header) ?? text(summary?.standings?.header), rows: rows.sort((a, b) => a.rank - b.rank) } : null;
+  const meetings: Meeting[] = (summary?.seasonseries?.[0]?.events ?? []).slice(0, 10).map((ev: Entry) => {
+    const by2: Record<string, Entry> = {};
+    for (const c of ev?.competitors ?? []) if (c?.homeAway) by2[c.homeAway] = c;
+    return { date: text(ev?.date) ?? "", home: text(by2.home?.team?.displayName) ?? "", away: text(by2.away?.team?.displayName) ?? "", hs: String(by2.home?.score ?? ""), as: String(by2.away?.score ?? ""), comp: text(ev?.competitionName) };
+  }).filter((m: Meeting) => m.home && m.away);
   const wp = (summary?.winprobability ?? []).at?.(-1);
   const pick = summary?.pickcenter?.[0];
   const line = pick ? [text(pick?.details), num(pick?.overUnder) !== null ? `total ${pick.overUnder}` : null, text(pick?.provider?.name)].filter(Boolean).join(" · ") || null : null;
 
   return {
     match: { ...match, tv: [...tv.keys()] }, periods, info, tv: [...tv].map(([name, kind]) => ({ name, kind })), moments, stats, commentary, lineups, box, leaders, injuries, form,
-    h2h: text(summary?.seasonseries?.[0]?.summary), winChance: num(wp?.homeWinPercentage), line,
+    h2h: text(summary?.seasonseries?.[0]?.summary), meetings, table, winChance: num(wp?.homeWinPercentage), line,
     news: (summary?.news?.articles ?? []).slice(0, 3).map((a: Entry) => ({ headline: text(a?.headline) ?? "", link: text(a?.links?.web?.href) })).filter((a: { headline: string }) => a.headline),
     link: match.link,
   };
@@ -277,4 +315,60 @@ export function detailOf(summary: Entry, sport: string, league: string, id: stri
 export async function readMatch(sport: string, league: string, id: string, request: typeof fetch = fetch, cache?: ScoresCache, now = Date.now()) {
   const json = await readSharedJson(summaryUrl(sport, league, id), request, cache, now);
   return json === null ? null : detailOf(json, sport, league, id);
+}
+
+export const MAX_NEWS_LEAGUES = 12;
+const MAX_ARTICLES = 24;
+export type Article = { id: string; headline: string; summary: string | null; published: string | null; image: string | null; link: string | null; league: string; byline: string | null };
+
+/** The news panel's leagues: up to 12, each a sport and a league; null if anything is wrong. */
+export function parseNewsRequest(body: unknown): League[] | null {
+  const leagues = (body as { leagues?: unknown } | null)?.leagues;
+  if (!Array.isArray(leagues) || leagues.length === 0 || leagues.length > MAX_NEWS_LEAGUES) return null;
+  const out = new Map<string, League>();
+  for (const raw of leagues) {
+    const { sport, league } = (raw ?? {}) as Record<string, unknown>;
+    if (typeof sport !== "string" || !SPORTS.has(sport) || typeof league !== "string" || !LEAGUE.test(league)) return null;
+    out.set(`${sport}/${league}`, { sport, league });
+  }
+  return [...out.values()];
+}
+
+export const newsUrl = (b: League) => `${SITE}/${b.sport}/${encodeURIComponent(b.league)}/news?limit=10`;
+
+/** ESPN links and pictures only, over https (its feed still gives some links as http). */
+const espnHref = (value: unknown, host: RegExp) => {
+  const href = text(value)?.replace(/^http:\/\//, "https://") ?? null;
+  return href && host.test(href) ? href : null;
+};
+const ESPN_PAGE = /^https:\/\/([a-z0-9-]+\.)*espn\.com\//;
+const ESPN_IMAGE = /^https:\/\/([a-z0-9-]+\.)*espncdn\.com\//;
+
+/** One league's news feed, as the page shows it. */
+export function articlesOf(feed: Entry, league: string): Article[] {
+  const out: Article[] = [];
+  for (const a of feed?.articles ?? []) {
+    const headline = text(a?.headline);
+    if (!headline) continue;
+    const summary = text(a?.description);
+    out.push({
+      id: String(a?.id ?? headline), headline, summary: summary && summary.length > 220 ? `${summary.slice(0, 217).trimEnd()}…` : summary,
+      published: text(a?.published), image: espnHref(a?.images?.[0]?.url, ESPN_IMAGE), link: espnHref(a?.links?.web?.href, ESPN_PAGE), league, byline: text(a?.byline),
+    });
+  }
+  return out;
+}
+
+/** The latest news across the leagues, newest first, each story once. */
+export async function readNews(leagues: League[], request: typeof fetch = fetch, cache?: ScoresCache, now = Date.now()) {
+  const feeds = await Promise.all(leagues.map(async (b) => {
+    const json = await readSharedJson(newsUrl(b), request, cache, now);
+    return json === null ? [] : articlesOf(json, b.league);
+  }));
+  const seen = new Set<string>();
+  const articles = feeds.flat()
+    .sort((x, y) => Date.parse(y.published ?? "") - Date.parse(x.published ?? "") || 0)
+    .filter((a) => { const key = a.headline.toLowerCase(); if (seen.has(a.id) || seen.has(key)) return false; seen.add(a.id); seen.add(key); return true; })
+    .slice(0, MAX_ARTICLES);
+  return { checkedAt: new Date(now).toISOString(), articles };
 }

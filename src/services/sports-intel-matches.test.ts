@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_LEAGUES, dayUrl, detailOf, matchesOf, parseDayRequest, parseMatchRequest, readDay, readMatch, summaryUrl } from "@/services/sports-intel-matches";
+import { MAX_LEAGUES, MAX_NEWS_LEAGUES, articlesOf, dayUrl, newsUrl, parseNewsRequest, readNews, detailOf, matchesOf, parseDayRequest, parseMatchRequest, readDay, readMatch, summaryUrl } from "@/services/sports-intel-matches";
 
 const team = (id: string, name: string) => ({ id, displayName: name, shortDisplayName: name, abbreviation: name.slice(0, 3).toUpperCase(), logo: `https://a.espncdn.com/${id}.png` });
 const competitor = (side: "home" | "away", id: string, name: string, score: string, extra: object = {}) => ({ homeAway: side, score, team: team(id, name), ...extra });
@@ -19,6 +19,7 @@ const fulhamBrentford = {
         { scoringPlay: true, penaltyKick: true, team: { id: "337" }, clock: { displayValue: "40'" }, athletesInvolved: [{ shortName: "I. Thiago" }] },
         { scoringPlay: true, ownGoal: true, team: { id: "370" }, clock: { displayValue: "60'" }, athletesInvolved: [{ shortName: "K. Tete" }] },
         { redCard: true, team: { id: "370" }, clock: { displayValue: "80'" }, athletesInvolved: [{ shortName: "T. Cairney" }] },
+        { redCard: true, team: { id: "370" }, clock: { displayValue: "85'" }, athletesInvolved: [] },
         { scoringPlay: true, shootout: true, team: { id: "370" }, clock: { displayValue: "120'" }, athletesInvolved: [{ shortName: "Shootout" }] },
       ],
     }],
@@ -57,7 +58,7 @@ describe("the Scores tab's day", () => {
     });
     expect(done!.marks).toEqual([
       { side: "away", clock: "5'", who: "J. Anthony", kind: "goal" }, { side: "away", clock: "40'", who: "I. Thiago", kind: "pen" },
-      { side: "home", clock: "60'", who: "K. Tete", kind: "og" }, { side: "home", clock: "80'", who: "T. Cairney", kind: "red" },
+      { side: "home", clock: "60'", who: "K. Tete", kind: "og" }, { side: "home", clock: "80'", who: "T. Cairney", kind: "red" }, { side: "home", clock: "85'", who: "Red card", kind: "red" },
     ]);
     expect(later).toMatchObject({ state: "pre", home: { score: null }, away: { score: null }, tv: [], marks: [] });
   });
@@ -89,8 +90,9 @@ describe("one game's details", () => {
       broadcasts: [{ type: { shortName: "STREAMING" }, media: { shortName: "Peacock" } }, { type: { shortName: "TV" }, media: { shortName: "Peacock" } }],
       keyEvents: [
         { type: { type: "kickoff" }, clock: { displayValue: "" } },
-        { type: { type: "goal---volley" }, team: { id: "337" }, clock: { displayValue: "5'" }, participants: [{ athlete: { displayName: "Jaidon Anthony" } }] },
-        { type: { type: "yellow-card" }, team: { id: "370" }, clock: { displayValue: "9'" }, participants: [{ athlete: { displayName: "Jorge Cuenca" } }] },
+        { type: { type: "goal---volley" }, team: { id: "337" }, clock: { displayValue: "5'" }, participants: [{ athlete: { displayName: "Jaidon Anthony" } }], text: "Goal! Fulham 0, Brentford 1. Jaidon Anthony (Brentford) left footed shot. Assisted by Keane Lewis-Potter with a cross." },
+        { type: { type: "goal" }, team: { id: "370" }, clock: { displayValue: "50'" }, participants: [{ athlete: { displayName: "Raúl Jiménez" } }, { athlete: { displayName: "Alex Iwobi" } }], text: "Goal! Fulham 1, Brentford 1." },
+        { type: { type: "yellow-card" }, team: { id: "370" }, clock: { displayValue: "9'" }, participants: [{ athlete: { displayName: "Jorge Cuenca" } }], text: "Jorge Cuenca (Fulham) is shown the yellow card for a bad foul." },
         { type: { type: "substitution" }, team: { id: "370" }, clock: { displayValue: "52'" }, participants: [{ athlete: { displayName: "Gonzalo García" } }, { athlete: { displayName: "César Palacios" } }] },
       ],
       boxscore: { teams: [
@@ -99,11 +101,15 @@ describe("one game's details", () => {
       ] },
       rosters: [
         { homeAway: "home", formation: "4-2-3-1", roster: [{ starter: true, jersey: "1", athlete: { displayName: "Bernd Leno" }, position: { abbreviation: "G" } }, { starter: false, subbedIn: true, jersey: "9", athlete: { displayName: "Gonzalo García" } }] },
-        { homeAway: "away", formation: "4-3-3", roster: [{ starter: true, subbedOut: true, jersey: "7", athlete: { displayName: "Keane Lewis-Potter" } }] },
+        { homeAway: "away", formation: "4-3-3", roster: [{ starter: true, subbedOut: true, jersey: "7", athlete: { displayName: "Keane Lewis-Potter" } }, { starter: true, jersey: "19", athlete: { displayName: "Jaidon Anthony" } }] },
       ],
       commentary: [{ time: { displayValue: "" }, text: "Lineups are announced." }, { time: { displayValue: "5'" }, text: "Goal! Fulham 0, Brentford 1." }],
       lastFiveGames: [{ team: { id: "370" }, events: [{ gameResult: "L" }, { gameResult: "D" }] }, { team: { id: "337" }, events: [{ gameResult: "W" }] }],
-      seasonseries: [{ summary: "BRE leads series 2-1-2" }],
+      seasonseries: [{ summary: "BRE leads series 2-1-2", events: [{ date: "2026-04-18T11:30:00Z", competitionName: "English Premier League", competitors: [{ homeAway: "home", score: "0", team: { displayName: "Brentford" } }, { homeAway: "away", score: "1", team: { displayName: "Fulham" } }] }] }],
+      standings: { groups: [{ header: "2026-27 English Premier League", standings: { entries: [
+        { team: "Fulham", logo: [{ href: "https://a.espncdn.com/f.png" }], stats: [{ name: "rank", displayValue: "14" }, { name: "gamesPlayed", displayValue: "15" }, { name: "wins", displayValue: "2" }, { name: "ties", displayValue: "7" }, { name: "losses", displayValue: "6" }, { name: "pointDifferential", displayValue: "-8" }, { name: "points", displayValue: "13" }] },
+        { team: "Arsenal", stats: [{ name: "rank", displayValue: "1" }, { name: "points", displayValue: "34" }] },
+      ] } }] },
       pickcenter: [{ details: "FUL -120", overUnder: 2.5, provider: { name: "DraftKings" } }],
       news: { articles: [{ headline: "Brentford win at Fulham", links: { web: { href: "https://www.espn.com/story" } } }] },
     };
@@ -113,17 +119,23 @@ describe("one game's details", () => {
     expect(d.info).toEqual([["Venue", "Craven Cottage, London, England"], ["Attendance", "27,278"]]);
     expect(d.tv).toEqual([{ name: "Peacock", kind: "STREAMING" }]);
     expect(d.moments).toEqual([
-      { clock: "5'", side: "away", kind: "goal", text: "Jaidon Anthony" }, { clock: "9'", side: "home", kind: "yellow", text: "Jorge Cuenca" },
+      { clock: "5'", side: "away", kind: "goal", text: "Jaidon Anthony", assist: "Keane Lewis-Potter" }, { clock: "50'", side: "home", kind: "goal", text: "Raúl Jiménez", assist: "Alex Iwobi" },
+      { clock: "9'", side: "home", kind: "yellow", text: "Jorge Cuenca", reason: "bad foul" },
       { clock: "52'", side: "home", kind: "sub", text: "Gonzalo García on for César Palacios" },
     ]);
     expect(d.stats).toEqual([{ label: "Possession", home: "52.5", away: "47.5" }, { label: "On Target %", home: "30", away: "45" }]);
     expect(d.lineups).toEqual({
-      home: { formation: "4-2-3-1", starters: [{ name: "Bernd Leno", jersey: "1", pos: "G", off: false, on: false }], subs: [{ name: "Gonzalo García", jersey: "9", pos: null, off: false, on: true }] },
-      away: { formation: "4-3-3", starters: [{ name: "Keane Lewis-Potter", jersey: "7", pos: null, off: true, on: false }], subs: [] },
+      home: { formation: "4-2-3-1", starters: [{ name: "Bernd Leno", jersey: "1", pos: "G", off: false, on: false }], subs: [{ name: "Gonzalo García", jersey: "9", pos: null, off: false, on: true, at: "52'" }] },
+      away: { formation: "4-3-3", starters: [{ name: "Keane Lewis-Potter", jersey: "7", pos: null, off: true, on: false }, { name: "Jaidon Anthony", jersey: "19", pos: null, off: false, on: false, goals: 1 }], subs: [] },
     });
     expect(d.commentary).toEqual([{ clock: "5'", text: "Goal! Fulham 0, Brentford 1." }, { clock: "", text: "Lineups are announced." }]);
     expect(d.form).toEqual({ home: ["L", "D"], away: ["W"] });
     expect(d.h2h).toBe("BRE leads series 2-1-2");
+    expect(d.meetings).toEqual([{ date: "2026-04-18T11:30:00Z", home: "Brentford", away: "Fulham", hs: "0", as: "1", comp: "English Premier League" }]);
+    expect(d.table).toEqual({ name: "2026-27 English Premier League", rows: [
+      { rank: 1, team: "Arsenal", logo: null, played: "", won: "", drawn: "", lost: "", diff: "", points: "34", mine: false },
+      { rank: 14, team: "Fulham", logo: "https://a.espncdn.com/f.png", played: "15", won: "2", drawn: "7", lost: "6", diff: "-8", points: "13", mine: true },
+    ] });
     expect(d.line).toBe("FUL -120 · total 2.5 · DraftKings");
     expect(d.news).toEqual([{ headline: "Brentford win at Fulham", link: "https://www.espn.com/story" }]);
     expect(d.box).toBeNull();
@@ -171,5 +183,40 @@ describe("one game's details", () => {
     expect(urls).toEqual(["https://site.web.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=9"]);
     const down = (async () => new Response("no", { status: 500 })) as typeof fetch;
     expect(await readMatch("soccer", "eng.1", "9", down, new Map())).toBeNull();
+  });
+});
+
+describe("the Scores tab's latest news", () => {
+  const feed = (league: string, list: Array<[string, string, string]>) => ({ articles: list.map(([id, headline, published]) => ({
+    id, headline, published, description: "x".repeat(300), byline: "PA",
+    images: [{ url: "https://a.espncdn.com/photo/1.jpg" }], links: { web: { href: `http://www.espn.com/${league}/story/${id}` } },
+  })) });
+
+  it("takes up to 12 known leagues, once each", () => {
+    const nba = { sport: "basketball", league: "nba" };
+    expect(parseNewsRequest({ leagues: [nba, nba] })).toEqual([nba]);
+    expect(parseNewsRequest({ leagues: Array(MAX_NEWS_LEAGUES + 1).fill(nba) })).toBeNull();
+    expect(parseNewsRequest({ leagues: [{ sport: "soccer", league: "a b" }] })).toBeNull();
+    expect(parseNewsRequest({})).toBeNull();
+    expect(newsUrl(nba)).toBe("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/news?limit=10");
+  });
+
+  it("keeps ESPN's own links and pictures only, over https, and shortens long summaries", () => {
+    const [a] = articlesOf(feed("nba", [["1", "Story", "2026-12-13T10:00:00Z"]]), "nba");
+    expect(a).toMatchObject({ id: "1", headline: "Story", link: "https://www.espn.com/nba/story/1", image: "https://a.espncdn.com/photo/1.jpg", league: "nba", byline: "PA" });
+    expect(a!.summary!.length).toBe(218);
+    const bad = articlesOf({ articles: [{ headline: "B", images: [{ url: "https://evil.example/x.jpg" }], links: { web: { href: "javascript:alert(1)" } } }, { headline: "" }] }, "nba");
+    expect(bad).toEqual([{ id: "B", headline: "B", summary: null, published: null, image: null, link: null, league: "nba", byline: null }]);
+  });
+
+  it("merges the leagues newest first, each story once, and skips a feed ESPN did not answer", async () => {
+    const request = (async (url: string) => {
+      if (url.includes("/nhl/")) return new Response("busy", { status: 503 });
+      return Response.json(url.includes("/nba/")
+        ? feed("nba", [["1", "Old", "2026-12-12T10:00:00Z"], ["2", "Shared story", "2026-12-13T09:00:00Z"]])
+        : feed("eng.1", [["3", "New", "2026-12-13T12:00:00Z"], ["4", "Shared Story", "2026-12-13T08:00:00Z"]]));
+    }) as typeof fetch;
+    const out = await readNews([{ sport: "basketball", league: "nba" }, { sport: "soccer", league: "eng.1" }, { sport: "hockey", league: "nhl" }], request, new Map());
+    expect(out.articles.map((a) => a.headline)).toEqual(["New", "Shared story", "Old"]);
   });
 });
