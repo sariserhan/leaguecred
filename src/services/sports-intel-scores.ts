@@ -1,6 +1,7 @@
 /**
  * Live scores for the Sports Intel page. The page is a snapshot built a few times a day; while an
- * admin has it open it asks here every 15 minutes for the games that have started and have no
+ * admin has it open it asks here every 15 minutes (every minute while one of its games is in play)
+ * for the games that have started and have no
  * result yet, as ESPN scoreboards: one per league and day (US Eastern, as ESPN files them), which
  * covers every game in it in one small read. This returns each game's state, ESPN's short status
  * ("FT", "AET", "67'", "Final/OT") and score, unchanged; the page settles its legs itself.
@@ -20,6 +21,9 @@ export const MAX_BOARDS = 30;
 const MAX_DAYS_AWAY = 4;
 const TIMEOUT_MS = 8000;
 const PARALLEL = 6;
+/** How long one read of a scoreboard is shared: open tabs checking every minute fetch it from ESPN once. */
+export const SHARE_MS = 45_000;
+const CACHE_MAX = 300;
 
 export type BoardRequest = { sport: string; league: string; date: string };
 export type ScoreEvent = { id: string; home: string; away: string; kickoff: string; state: string | null; detail: string | null; done: boolean; hs: number | null; as: number | null };
@@ -75,6 +79,24 @@ export function scoreboardUrl(b: BoardRequest) {
   return `${SITE}/${b.sport}/${encodeURIComponent(b.league)}/scoreboard?dates=${b.date}&limit=1000${group ? `&groups=${group}` : ""}`;
 }
 
+/** Each scoreboard's latest read (or the one under way), per server instance; a failed read is not kept. */
+export type ScoresCache = Map<string, { at: number; read: Promise<ScoreEvent[] | null> }>;
+const shared: ScoresCache = new Map();
+
+function readShared(b: BoardRequest, request: typeof fetch, cache: ScoresCache, now: number) {
+  const url = scoreboardUrl(b);
+  const hit = cache.get(url);
+  if (hit && now - hit.at < SHARE_MS) return hit.read;
+  const read = readOne(b, request).then((events) => {
+    if (events === null && cache.get(url)?.read === read) cache.delete(url);
+    return events;
+  });
+  cache.delete(url);
+  cache.set(url, { at: now, read });
+  for (const [key, entry] of cache) if (cache.size > CACHE_MAX || now - entry.at >= SHARE_MS) cache.delete(key); else break;
+  return read;
+}
+
 async function readOne(b: BoardRequest, request: typeof fetch): Promise<ScoreEvent[] | null> {
   try {
     const response = await request(scoreboardUrl(b), { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: "application/json" } });
@@ -85,12 +107,13 @@ async function readOne(b: BoardRequest, request: typeof fetch): Promise<ScoreEve
   }
 }
 
-/** Reads every scoreboard, a few at a time. One ESPN does not answer comes back null, not as an error. */
-export async function readScores(boards: BoardRequest[], request: typeof fetch = fetch) {
+/** Reads every scoreboard, a few at a time, sharing a read made in the last 45 seconds. One ESPN does
+ * not answer comes back null, not as an error. */
+export async function readScores(boards: BoardRequest[], request: typeof fetch = fetch, cache: ScoresCache = shared, now = Date.now()) {
   const out: Record<string, ScoreEvent[] | null> = {};
   const queue = [...boards];
   await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, async () => {
-    for (let b = queue.shift(); b; b = queue.shift()) out[boardKey(b)] = await readOne(b, request);
+    for (let b = queue.shift(); b; b = queue.shift()) out[boardKey(b)] = await readShared(b, request, cache, now);
   }));
   return { checkedAt: new Date().toISOString(), boards: out };
 }

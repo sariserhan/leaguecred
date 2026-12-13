@@ -6,7 +6,12 @@ None.
 
 ## Next
 
-- [ ] Sports Intel Following (13 Dec): migration 0039 adds sports_intel_follows
+- [ ] Sports Intel live scores every minute (13 Dec): the page now checks every minute while one
+      of its games is in play (else every 15 minutes), so /admin/sports-intel/scores shares each
+      ESPN scoreboard read for 45 seconds per server instance (open tabs fetch it once; a failed
+      read is retried). Watch the function's invocations and ESPN's answers for a week: an ESPN
+      429 or 403 would mean backing off.
+- [x] Sports Intel Following (13 Dec, deployed with cbf1dfd): migration 0039 adds sports_intel_follows
       (slips the admin follows on the Sports Intel page, per admin, each leg kept whole,
       results written back as the page settles them; stopping stamps stopped_at) and
       /admin/sports-intel/follows (GET, POST follow, PATCH results, DELETE stop; admin only,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_BOARDS, eventsOf, parseScoresRequest, readScores, scoreboardUrl } from "@/services/sports-intel-scores";
+import { MAX_BOARDS, SHARE_MS, eventsOf, parseScoresRequest, readScores, scoreboardUrl } from "@/services/sports-intel-scores";
 
 const NOW = new Date("2026-12-11T18:00:00Z");
 const competitor = (homeAway: string, name: string, score?: string) => ({ homeAway, team: { displayName: name }, ...(score === undefined ? {} : { score }) });
@@ -38,9 +38,29 @@ describe("live scores for the Sports Intel page", () => {
       urls.push(url);
       return url.includes("/nba/") ? new Response("busy", { status: 503 }) : Response.json({ events: [event("1", "post", "FT", true, "2", "1")] });
     }) as typeof fetch;
-    const out = await readScores([{ sport: "soccer", league: "eng.1", date: "20261211" }, { sport: "basketball", league: "nba", date: "20261211" }], request);
+    const out = await readScores([{ sport: "soccer", league: "eng.1", date: "20261211" }, { sport: "basketball", league: "nba", date: "20261211" }], request, new Map());
     expect(urls).toEqual(["https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261211&limit=1000", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261211&limit=1000"]);
     expect(out.boards["soccer/eng.1/20261211"]).toMatchObject([{ id: "1", hs: 2, as: 1, done: true }]);
     expect(out.boards["basketball/nba/20261211"]).toBeNull();
+  });
+
+  it("shares a scoreboard read for 45 seconds, but tries one that failed again", async () => {
+    let calls = 0, fail = true;
+    const request = (async (url: string) => {
+      calls += 1;
+      if (url.includes("/nba/") && fail) return new Response("busy", { status: 503 });
+      return Response.json({ events: [event("1", "in", "67'", false, "1", "0")] });
+    }) as typeof fetch;
+    const boards = [{ sport: "soccer", league: "eng.1", date: "20261211" }, { sport: "basketball", league: "nba", date: "20261211" }];
+    const cache = new Map();
+    const t = Date.parse("2026-12-11T15:00:00Z");
+    await Promise.all([readScores(boards, request, cache, t), readScores(boards, request, cache, t)]);
+    expect(calls).toBe(2); // the two tabs share both reads, even the one under way
+    fail = false;
+    const later = await readScores(boards, request, cache, t + 10_000);
+    expect(calls).toBe(3); // eng.1 from the shared read; nba failed, so it is read again
+    expect(later.boards["basketball/nba/20261211"]).toMatchObject([{ id: "1" }]);
+    await readScores(boards, request, cache, t + 10_000 + SHARE_MS);
+    expect(calls).toBe(5); // both read afresh once 45 seconds have passed
   });
 });
