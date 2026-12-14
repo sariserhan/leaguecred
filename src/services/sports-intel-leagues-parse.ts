@@ -24,8 +24,9 @@ export const text = (value: unknown) => (typeof value === "string" && value.trim
 export const https = (value: unknown) => { const v = text(value); return v && /^https:\/\//.test(v) ? v : null; };
 
 /** { league: slug } for one league, or {} for the list of them. */
-export function parseLeagueRequest(body: unknown): { slug: string | null } | null {
+export function parseLeagueRequest(body: unknown): { slug: string | null; top?: true } | null {
   if (!body || typeof body !== "object") return null;
+  if ((body as { top?: unknown }).top === true) return { slug: null, top: true };
   const slug = (body as { league?: unknown }).league;
   if (slug === undefined || slug === null || slug === "") return { slug: null };
   return typeof slug === "string" && BY_SLUG.has(slug) ? { slug } : null;
@@ -73,6 +74,14 @@ export function tablesOf(payload: Entry, sport: string): Table[] {
   const tables = children.length ? children.map((c) => one(c, text(c?.name))).filter((t): t is Table => !!t) : [one(payload, text(payload?.name))].filter((t): t is Table => !!t);
   if (tables.length === 1) tables[0]!.name = null;
   return tables;
+}
+
+export type TopClub = { rank: number; table: string | null; espnId: string; team: string; slug: string | null; logo: string | null };
+export const TOP_N = 3;
+
+/** The first three of each table: a league's top three, or each conference's or group's. */
+export function topOf(tables: Table[], n = TOP_N): TopClub[] {
+  return tables.flatMap((t) => t.rows.slice(0, n).map((r) => ({ rank: r.rank, table: t.name, espnId: r.espnId, team: r.team, slug: r.slug, logo: r.logo })));
 }
 
 // ---- Leaders --------------------------------------------------------------------------------

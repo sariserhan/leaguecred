@@ -156,6 +156,7 @@ None.
 
 ## Completed
 
+- [x] Sports Intel's Top 3 tab (14 Dec): the leagues route also answers `{ top: true }` with each followed league's top three from ESPN's table (per conference or group) and their games in that league over the next seven days from LeagueCred's fixtures (`readTopWeek`); cups with no table are listed apart.
 - [x] Sports Intel's Leagues and Teams tabs read LeagueCred (14 Dec): two admin POST routes, `/admin/sports-intel/leagues` (the followed competitions, or one league's tables, fixtures, leaders, news and clubs) and `/admin/sports-intel/team` (a club's profile, table place, season stats from its finished fixtures and its ESPN squad). The ESPN parsing sits in `sports-intel-leagues-parse.ts` so unit tests reach it without `server-only`; ESPN reads go through the shared 45-second cache. A Matchday side now carries ESPN's team id, so starred clubs' games can be found.
 - [x] Added the NFL, MLB and NHL alongside the NBA, all from ESPN, all behind
       `enabled = false`. One seed and one registry line each; the sync pulled

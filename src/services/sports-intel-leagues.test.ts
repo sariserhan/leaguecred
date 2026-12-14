@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { INTEL_LEAGUES, leadersOf, leadersUrl, parseLeagueRequest, parseTeamRequest, rosterUrl, seasonStats, squadOf, standingsUrl, tablesOf } from "@/services/sports-intel-leagues-parse";
+import { INTEL_LEAGUES, leadersOf, leadersUrl, parseLeagueRequest, parseTeamRequest, rosterUrl, seasonStats, squadOf, standingsUrl, tablesOf, topOf } from "@/services/sports-intel-leagues-parse";
 
 const stat = (name: string, displayValue: string, value?: number) => ({ name, displayValue, value: value ?? Number(displayValue) });
 const entry = (id: string, name: string, stats: object[], note?: object) => ({ team: { id, displayName: name, logos: [{ href: `https://a.espncdn.com/${id}.png` }] }, stats, ...(note ? { note } : {}) });
@@ -33,6 +33,19 @@ describe("the Leagues tab's table", () => {
     const [t] = tablesOf({ standings: { entries: [entry("1", "A", [stat("rank", "1")], { color: "red;background:url(x)", description: "x" }), { stats: [] }] } }, "soccer");
     expect(t!.rows).toHaveLength(1);
     expect(t!.rows[0]!.note).toBeNull();
+  });
+});
+
+describe("the Top 3 tab", () => {
+  it("takes the first three of each table, conferences apart", () => {
+    const row = (id: string, rank: number) => ({ rank, espnId: id, team: `T${id}`, slug: `t${id}`, logo: null, note: null, cells: [] });
+    const top = topOf([{ name: "East", columns: [], rows: [row("1", 1), row("2", 2), row("3", 3), row("4", 4)] }, { name: "West", columns: [], rows: [row("5", 1), row("6", 2)] }]);
+    expect(top.map((t) => [t.table, t.rank, t.slug])).toEqual([["East", 1, "t1"], ["East", 2, "t2"], ["East", 3, "t3"], ["West", 1, "t5"], ["West", 2, "t6"]]);
+  });
+
+  it("is asked for with { top: true }", () => {
+    expect(parseLeagueRequest({ top: true })).toEqual({ slug: null, top: true });
+    expect(parseLeagueRequest({ top: "yes" })).toEqual({ slug: null });
   });
 });
 

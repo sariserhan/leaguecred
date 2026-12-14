@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sqlClient } from "@/db";
-import { readLeague, readLeagues, readTeam } from "@/services/sports-intel-leagues";
+import { readLeague, readLeagues, readTeam, readTopWeek } from "@/services/sports-intel-leagues";
 
 // The seed's Süper Lig, its season and matchweek, and two of its clubs.
 const superLig = "10000000-0000-4000-8000-000000000001";
@@ -13,6 +13,8 @@ const fenerbahce = "40000000-0000-4000-8000-000000000003";
 const tag = crypto.randomUUID().slice(0, 8);
 const espnId = String(900000000 + Math.floor(Math.random() * 99999));
 const fixtureId = crypto.randomUUID();
+const soonId = crypto.randomUUID();
+const laterId = crypto.randomUUID();
 
 /** ESPN as the routes would read it: a table naming Galatasaray by its ESPN id, a squad, no leaders or news. */
 const espn: typeof fetch = async (input) => {
@@ -33,10 +35,14 @@ beforeAll(async () => {
   await sqlClient`insert into team_provider_aliases (provider, provider_external_id, team_id, source_name) values ('espn-web', ${espnId}, ${galatasaray}, 'Galatasaray')`;
   await sqlClient`insert into fixtures (id, provider, provider_external_id, league_id, season_id, matchweek_id, home_team_id, away_team_id, kickoff_at, status, home_score, away_score, winner_team_id, last_synced_at)
     values (${fixtureId}, 'test', ${`intel-${tag}`}, ${superLig}, ${season}, ${matchweek}, ${galatasaray}, ${fenerbahce}, now() - interval '3 days', 'finished', 3, 1, ${galatasaray}, now())`;
+  // Galatasaray at home in two days, and again in nine: only the first is this week.
+  await sqlClient`insert into fixtures (id, provider, provider_external_id, league_id, season_id, matchweek_id, home_team_id, away_team_id, kickoff_at, status, last_synced_at)
+    values (${soonId}, 'test', ${`intel-${tag}-soon`}, ${superLig}, ${season}, ${matchweek}, ${galatasaray}, ${fenerbahce}, now() + interval '2 days', 'scheduled', now()),
+      (${laterId}, 'test', ${`intel-${tag}-later`}, ${superLig}, ${season}, ${matchweek}, ${fenerbahce}, ${galatasaray}, now() + interval '9 days', 'scheduled', now())`;
 });
 
 afterAll(async () => {
-  await sqlClient`delete from fixtures where id = ${fixtureId}`;
+  await sqlClient`delete from fixtures where id = any(${[fixtureId, soonId, laterId]})`;
   await sqlClient`delete from team_provider_aliases where provider = 'espn-web' and provider_external_id = ${espnId}`;
   await sqlClient`delete from league_team_memberships where source_scope = ${`intel-${tag}`}`;
 });
@@ -84,5 +90,21 @@ describe("the Sports Intel Teams tab", () => {
     expect(view!.team.espnId).toBeNull();
     expect(view!.squad).toBeNull();
     expect(await readTeam(`no-such-club-${tag}`, { request: espn, cache: new Map() })).toBeNull();
+  });
+});
+
+describe("the Sports Intel Top 3 tab", () => {
+  it("reads each league's top three and their games this week, and names leagues with no table", async () => {
+    const view = await readTopWeek({ request: espn, cache: new Map() });
+    expect(view.days).toBe(7);
+    const lig = view.leagues.find((l) => l.league.slug === "super-lig");
+    expect(lig!.top.map((t) => t.slug)).toEqual(["galatasaray", null]);
+    const ids = lig!.games.map((g) => g.id);
+    expect(ids).toContain(soonId);
+    expect(ids).not.toContain(laterId);
+    expect(ids).not.toContain(fixtureId);
+    expect(lig!.games.every((g) => g.home.slug === "galatasaray" || g.away.slug === "galatasaray")).toBe(true);
+    // The stub serves no other table, so every other followed league is listed as without one.
+    expect(view.noTable.length).toBe((await readLeagues()).length - 1);
   });
 });

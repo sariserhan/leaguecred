@@ -5,8 +5,8 @@ import { getTeamProfile, type TeamFixture } from "@/data/teams";
 import { readSharedJson, type ScoresCache } from "@/services/sports-intel-scores";
 import { readNews, type Article } from "@/services/sports-intel-matches";
 import {
-  BY_SLUG, INTEL_LEAGUES, https, leadersOf, leadersUrl, rosterUrl, seasonStats, squadOf, standingsUrl, tablesOf,
-  type IntelLeague, type LeaderBoard, type SeasonStats, type SquadGroup, type Table,
+  BY_SLUG, INTEL_LEAGUES, https, leadersOf, leadersUrl, rosterUrl, seasonStats, squadOf, standingsUrl, tablesOf, topOf,
+  type IntelLeague, type LeaderBoard, type SeasonStats, type SquadGroup, type Table, type TopClub,
 } from "@/services/sports-intel-leagues-parse";
 
 export { parseLeagueRequest, parseTeamRequest } from "@/services/sports-intel-leagues-parse";
@@ -61,29 +61,30 @@ async function leagueTables(league: IntelLeague, deps: Deps): Promise<Table[] | 
 
 const FIXTURE_LIMIT = 40;
 
+type FixtureRow = { id: string; provider: string; provider_external_id: string; kickoff_at: Date | string; status: string; hn: string; hs: string; hl: string | null; an: string; as_: string; al: string | null; home_score: number | null; away_score: number | null };
+const fixturesOf = (rows: FixtureRow[]): Fixture[] => rows.map((r) => ({
+  id: r.id, espnId: r.provider.startsWith("espn") && /^\d{1,12}$/.test(r.provider_external_id) ? r.provider_external_id : null,
+  kickoff: new Date(r.kickoff_at).toISOString(), status: r.status,
+  home: { name: r.hn, slug: r.hs, logo: https(r.hl), score: r.home_score }, away: { name: r.an, slug: r.as_, logo: https(r.al), score: r.away_score },
+}));
+
 /** The league's latest results and next games from LeagueCred's fixtures, this season. */
 async function leagueFixtures(slug: string): Promise<{ recent: Fixture[]; upcoming: Fixture[] }> {
-  type Row = { id: string; provider: string; provider_external_id: string; kickoff_at: Date | string; status: string; hn: string; hs: string; hl: string | null; an: string; as_: string; al: string | null; home_score: number | null; away_score: number | null };
-  const base = (rows: Row[]): Fixture[] => rows.map((r) => ({
-    id: r.id, espnId: r.provider.startsWith("espn") && /^\d{1,12}$/.test(r.provider_external_id) ? r.provider_external_id : null,
-    kickoff: new Date(r.kickoff_at).toISOString(), status: r.status,
-    home: { name: r.hn, slug: r.hs, logo: https(r.hl), score: r.home_score }, away: { name: r.an, slug: r.as_, logo: https(r.al), score: r.away_score },
-  }));
   const [recent, upcoming] = await Promise.all([
-    sqlClient<Row[]>`
+    sqlClient<FixtureRow[]>`
       select f.id, f.provider, f.provider_external_id, f.kickoff_at, f.status, h.name as hn, h.slug as hs, h.logo_url as hl, a.name as an, a.slug as as_, a.logo_url as al, f.home_score, f.away_score
       from fixtures f join leagues l on l.id = f.league_id join seasons s on s.id = f.season_id and s.is_current = true
       join teams h on h.id = f.home_team_id join teams a on a.id = f.away_team_id
       where l.slug = ${slug} and f.status = 'finished'
       order by f.kickoff_at desc limit ${FIXTURE_LIMIT}`,
-    sqlClient<Row[]>`
+    sqlClient<FixtureRow[]>`
       select f.id, f.provider, f.provider_external_id, f.kickoff_at, f.status, h.name as hn, h.slug as hs, h.logo_url as hl, a.name as an, a.slug as as_, a.logo_url as al, f.home_score, f.away_score
       from fixtures f join leagues l on l.id = f.league_id join seasons s on s.id = f.season_id and s.is_current = true
       join teams h on h.id = f.home_team_id join teams a on a.id = f.away_team_id
       where l.slug = ${slug} and f.status in ('scheduled', 'live') and f.kickoff_at >= now() - interval '3 hours'
       order by f.kickoff_at limit ${FIXTURE_LIMIT}`,
   ]);
-  return { recent: base(recent), upcoming: base(upcoming) };
+  return { recent: fixturesOf(recent), upcoming: fixturesOf(upcoming) };
 }
 
 export type LeagueView = { checkedAt: string; league: LeagueListing; tables: Table[] | null; fixtures: { recent: Fixture[]; upcoming: Fixture[] }; leaders: LeaderBoard[] | null; news: Article[]; clubs: Array<{ slug: string; name: string; logo: string | null }> };
@@ -101,6 +102,39 @@ export async function readLeague(slug: string, deps: Deps = {}): Promise<LeagueV
     readLeagueClubs(slug),
   ]);
   return { checkedAt: new Date(deps.now ?? Date.now()).toISOString(), league: listing, tables, fixtures, leaders: leadersJson ? leadersOf(leadersJson, league.sport) : null, news: news.slice(0, 8), clubs };
+}
+
+export type TopWeek = { league: LeagueListing; top: TopClub[]; games: Fixture[] };
+export type TopWeekView = { checkedAt: string; days: number; leagues: TopWeek[]; noTable: string[] };
+const TOP_DAYS = 7;
+
+/**
+ * Each league's top three (each conference's or group's, where the league has them) from ESPN's
+ * table, and their games in that league over the next seven days, from LeagueCred's fixtures. A
+ * competition ESPN keeps no table for (a cup) is named in noTable.
+ */
+export async function readTopWeek(deps: Deps = {}): Promise<TopWeekView> {
+  const listings = await readLeagues();
+  const read = await Promise.all(listings.map(async (league): Promise<TopWeek | string> => {
+    const tables = await leagueTables(BY_SLUG.get(league.slug)!, deps).catch(() => null);
+    const top = tables ? topOf(tables) : [];
+    if (!top.length) return league.name;
+    const slugs = top.map((t) => t.slug).filter((s): s is string => !!s);
+    const games = slugs.length ? fixturesOf(await sqlClient<FixtureRow[]>`
+      select f.id, f.provider, f.provider_external_id, f.kickoff_at, f.status, h.name as hn, h.slug as hs, h.logo_url as hl, a.name as an, a.slug as as_, a.logo_url as al, f.home_score, f.away_score
+      from fixtures f join leagues l on l.id = f.league_id
+      join teams h on h.id = f.home_team_id join teams a on a.id = f.away_team_id
+      where l.slug = ${league.slug} and f.status in ('scheduled', 'live')
+        and f.kickoff_at >= now() - interval '3 hours' and f.kickoff_at < now() + make_interval(days => ${TOP_DAYS})
+        and (h.slug = any(${slugs}) or a.slug = any(${slugs}))
+      order by f.kickoff_at limit ${FIXTURE_LIMIT}`) : [];
+    return { league, top, games };
+  }));
+  return {
+    checkedAt: new Date(deps.now ?? Date.now()).toISOString(), days: TOP_DAYS,
+    leagues: read.filter((r): r is TopWeek => typeof r !== "string"),
+    noTable: read.filter((r): r is string => typeof r === "string"),
+  };
 }
 
 export type TeamView = {
