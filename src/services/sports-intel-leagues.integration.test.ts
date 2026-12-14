@@ -104,16 +104,14 @@ describe("the Sports Intel Top 3 tab", () => {
     expect(ids).not.toContain(laterId);
     expect(ids).not.toContain(fixtureId);
     expect(lig!.games.every((g) => g.home.slug === "galatasaray" || g.away.slug === "galatasaray")).toBe(true);
-    // How both sides come in: Galatasaray beat Fenerbahçe 3-1 three days ago, at home.
+    // Galatasaray beat Fenerbahçe 3-1 three days ago, at home: the latest result of each.
     const soon = lig!.games.find((g) => g.id === soonId)!;
     expect(soon.leagueSlug).toBe("super-lig");
     expect(soon.detail.home.rank).toEqual({ rank: 1, table: null, of: 2 });
     expect(soon.detail.away.rank).toBeNull();
-    expect(soon.detail.home.last[0]).toMatchObject({ opponentSlug: "fenerbahce", home: true, scored: 3, conceded: 1, result: "W" });
-    expect(soon.detail.away.last[0]).toMatchObject({ opponentSlug: "galatasaray", home: false, result: "L" });
+    expect(soon.detail.home.form[0]).toBe("W");
+    expect(soon.detail.away.form[0]).toBe("L");
     expect(soon.detail.home.venue).toMatchObject({ won: 1, scored: 3, conceded: 1 });
-    expect(soon.detail.home.avg).not.toBeNull();
-    expect(soon.detail.meetings[0]).toMatchObject({ home: "galatasaray", away: "fenerbahce", homeScore: 3, awayScore: 1 });
     // The stub serves no other table, so every other followed league is listed as without one.
     expect(view.noTable.length).toBe((await readLeagues()).length - 1);
   });

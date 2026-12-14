@@ -105,7 +105,8 @@ describe("one game's details", () => {
       ],
       commentary: [{ time: { displayValue: "" }, text: "Lineups are announced." }, { time: { displayValue: "5'" }, text: "Goal! Fulham 0, Brentford 1." }],
       lastFiveGames: [{ team: { id: "370" }, events: [{ gameResult: "L" }, { gameResult: "D" }] }, { team: { id: "337" }, events: [{ gameResult: "W" }] }],
-      seasonseries: [{ summary: "BRE leads series 2-1-2", events: [{ date: "2026-04-18T11:30:00Z", competitionName: "English Premier League", competitors: [{ homeAway: "home", score: "0", team: { displayName: "Brentford" } }, { homeAway: "away", score: "1", team: { displayName: "Fulham" } }] }] }],
+      seasonseries: [{ summary: "BRE leads series 2-1-2", events: [{ date: "2026-04-18T11:30:00Z", status: "post", statusType: { completed: true }, competitionName: "English Premier League", competitors: [{ homeAway: "home", score: "0", team: { displayName: "Brentford" } }, { homeAway: "away", score: "1", team: { displayName: "Fulham" } }] },
+        { date: "2027-04-18T11:30:00Z", status: "pre", statusType: { completed: false }, competitors: [{ homeAway: "home", score: "0", team: { displayName: "Fulham" } }, { homeAway: "away", score: "0", team: { displayName: "Brentford" } }] }] }],
       standings: { groups: [{ header: "2026-27 English Premier League", standings: { entries: [
         { team: "Fulham", logo: [{ href: "https://a.espncdn.com/f.png" }], stats: [{ name: "rank", displayValue: "14" }, { name: "gamesPlayed", displayValue: "15" }, { name: "wins", displayValue: "2" }, { name: "ties", displayValue: "7" }, { name: "losses", displayValue: "6" }, { name: "pointDifferential", displayValue: "-8" }, { name: "points", displayValue: "13" }] },
         { team: "Arsenal", stats: [{ name: "rank", displayValue: "1" }, { name: "points", displayValue: "34" }] },
@@ -140,6 +141,24 @@ describe("one game's details", () => {
     expect(d.news).toEqual([{ headline: "Brentford win at Fulham", link: "https://www.espn.com/story" }]);
     expect(d.box).toBeNull();
     expect(d.leaders).toBeNull();
+  });
+
+  it("reads each side's last five from its own view, newest first, and whether it comes in hot or cold", () => {
+    const ev = (date: string, homeId: string, hs: string, as: string, result: string, opp: string) => ({ gameDate: date, homeTeamId: homeId, awayTeamId: homeId === "331" ? "9" : "331", homeTeamScore: hs, awayTeamScore: as, gameResult: result, competitionName: "2026-27 English Premier League", opponent: { displayName: opp, logo: "https://a.espncdn.com/i/teamlogos/soccer/500/9.png" } });
+    const summary = {
+      header: { competitions: [{ date: "2026-12-20T14:00Z", status: { type: { state: "pre" } }, competitors: [{ homeAway: "home", team: { id: "331", displayName: "Brighton & Hove Albion" } }, { homeAway: "away", team: { id: "373", displayName: "Ipswich Town" } }] }] },
+      lastFiveGames: [
+        { team: { id: "331" }, events: [ev("2026-11-29T14:05Z", "331", "0", "1", "L", "Newcastle United"), ev("2026-12-06T15:00Z", "9", "1", "2", "W", "Fulham"), ev("2026-12-13T15:00Z", "331", "2", "0", "W", "Everton"), ev("2026-11-22T15:00Z", "331", "3", "1", "W", "Wolves")] },
+        { team: { id: "373" }, events: [{ gameDate: "2026-12-13T15:00Z", homeTeamId: "373", homeTeamScore: "", awayTeamScore: "", gameResult: "", opponent: { displayName: "X" } }] },
+      ],
+    };
+    const d = detailOf(summary, "soccer", "eng.1", "401878739");
+    expect(d.recent!.home.map((r) => [r.opponent, r.home, r.scored, r.conceded, r.result])).toEqual([["Everton", true, 2, 0, "W"], ["Fulham", false, 2, 1, "W"], ["Newcastle United", true, 0, 1, "L"], ["Wolves", true, 3, 1, "W"]]);
+    expect(d.recent!.home[0]!.comp).toBe("2026-27 English Premier League");
+    expect(d.recent!.home[0]!.opponentLogo).toBe("https://a.espncdn.com/i/teamlogos/soccer/500/9.png");
+    // A game ESPN has no score for is left out.
+    expect(d.recent!.away).toEqual([]);
+    expect(d.momentum!.home).toMatchObject({ form: ["W", "W", "L", "W"], temp: null, label: "2 wins in a row" });
   });
 
   it("reads a US game's periods, scoring plays, box score, leaders, injuries, officials and win chance", () => {

@@ -9,6 +9,7 @@
  * reduced here to what the page shows, so the page receives a few kilobytes, not ESPN's hundreds.
  */
 import { type Entry, type ScoresCache, readSharedJson } from "@/services/sports-intel-scores";
+import { momentumOf, type Momentum } from "@/services/sports-intel-leagues-parse";
 
 const SITE = "https://site.api.espn.com/apis/site/v2/sports";
 /** Football summaries come from ESPN's web host, as the soccer collector reads them. */
@@ -135,6 +136,8 @@ export type Player = { name: string; jersey: string | null; pos: string | null; 
 export type Standing = { rank: number; team: string; logo: string | null; played: string; won: string; drawn: string; lost: string; diff: string; points: string; mine: boolean };
 export type Meeting = { date: string; home: string; away: string; hs: string; as: string; comp: string | null };
 export type Box = { labels: string[]; rows: Array<{ name: string; starter: boolean; stats: string[] }> };
+/** One of a side's last games before this one, from ESPN's lastFiveGames, from that side's view. */
+export type Recent = { date: string; opponent: string; opponentLogo: string | null; home: boolean; scored: number; conceded: number; result: "W" | "D" | "L"; comp: string | null };
 export type MatchDetail = {
   match: Match; periods: { home: string[]; away: string[] } | null;
   info: Array<[string, string]>; tv: Array<{ name: string; kind: string | null }>;
@@ -142,7 +145,10 @@ export type MatchDetail = {
   lineups: { home: { formation: string | null; starters: Player[]; subs: Player[] }; away: { formation: string | null; starters: Player[]; subs: Player[] } } | null;
   box: { home: Box; away: Box } | null; leaders: { home: Array<[string, string, string]>; away: Array<[string, string, string]> } | null;
   injuries: { home: Array<[string, string]>; away: Array<[string, string]> } | null;
-  form: { home: string[]; away: string[] } | null; h2h: string | null; meetings: Meeting[]; table: { name: string | null; rows: Standing[] } | null; winChance: number | null;
+  form: { home: string[]; away: string[] } | null;
+  /** Each side's last five in any competition, newest first, and whether that makes it hot or cold. */
+  recent: { home: Recent[]; away: Recent[] } | null; momentum: { home: Momentum; away: Momentum } | null;
+  h2h: string | null; meetings: Meeting[]; table: { name: string | null; rows: Standing[] } | null; winChance: number | null;
   line: string | null; news: Array<{ headline: string; link: string | null }>; link: string | null;
 };
 
@@ -285,6 +291,18 @@ export function detailOf(summary: Entry, sport: string, league: string, id: stri
   const formOf = (teamId: string) => ((summary?.lastFiveGames ?? []).find((t: Entry) => String(t?.team?.id) === teamId)?.events ?? [])
     .map((e: Entry) => text(e?.gameResult)).filter(Boolean) as string[];
   const form = (summary?.lastFiveGames ?? []).length ? { home: formOf(homeId), away: formOf(awayId) } : null;
+  const recentOf = (teamId: string): Recent[] => ((summary?.lastFiveGames ?? []).find((t: Entry) => String(t?.team?.id) === teamId)?.events ?? [])
+    .flatMap((e: Entry): Recent[] => {
+      const home = String(e?.homeTeamId) === teamId;
+      const hs = Number(e?.homeTeamScore), as = Number(e?.awayTeamScore);
+      const result = text(e?.gameResult);
+      const opponent = text(e?.opponent?.displayName);
+      if (!opponent || !Number.isFinite(hs) || !Number.isFinite(as) || (result !== "W" && result !== "D" && result !== "L")) return [];
+      return [{ date: text(e?.gameDate) ?? "", opponent, opponentLogo: espnHref(e?.opponent?.logo, ESPN_IMAGE), home, scored: home ? hs : as, conceded: home ? as : hs, result, comp: text(e?.competitionName) ?? text(e?.leagueAbbreviation) ?? text(e?.leagueName) }];
+    })
+    .sort((a: Recent, b: Recent) => b.date.localeCompare(a.date));
+  const recent = (summary?.lastFiveGames ?? []).length ? { home: recentOf(homeId), away: recentOf(awayId) } : null;
+  const momentum = recent ? { home: momentumOf(recent.home.map((r) => r.result)), away: momentumOf(recent.away.map((r) => r.result)) } : null;
 
   const group = summary?.standings?.groups?.[0];
   const names = new Set([match.home.name, match.away.name].filter(Boolean));
@@ -296,7 +314,8 @@ export function detailOf(summary: Entry, sport: string, league: string, id: stri
   })).filter((r: Standing) => r.team);
   for (const r of rows) r.mine = names.has(r.team) || [match.home.short, match.away.short].includes(r.team);
   const table = rows.length ? { name: text(group?.header) ?? text(summary?.standings?.header), rows: rows.sort((a, b) => a.rank - b.rank) } : null;
-  const meetings: Meeting[] = (summary?.seasonseries?.[0]?.events ?? []).slice(0, 10).map((ev: Entry) => {
+  // Only meetings played: a US season series also lists its games still to come, with no score.
+  const meetings: Meeting[] = (summary?.seasonseries?.[0]?.events ?? []).filter((ev: Entry) => ev?.statusType?.completed === true || ev?.status === "post").slice(0, 10).map((ev: Entry) => {
     const by2: Record<string, Entry> = {};
     for (const c of ev?.competitors ?? []) if (c?.homeAway) by2[c.homeAway] = c;
     return { date: text(ev?.date) ?? "", home: text(by2.home?.team?.displayName) ?? "", away: text(by2.away?.team?.displayName) ?? "", hs: String(by2.home?.score ?? ""), as: String(by2.away?.score ?? ""), comp: text(ev?.competitionName) };
@@ -306,7 +325,7 @@ export function detailOf(summary: Entry, sport: string, league: string, id: stri
   const line = pick ? [text(pick?.details), num(pick?.overUnder) !== null ? `total ${pick.overUnder}` : null, text(pick?.provider?.name)].filter(Boolean).join(" · ") || null : null;
 
   return {
-    match: { ...match, tv: [...tv.keys()] }, periods, info, tv: [...tv].map(([name, kind]) => ({ name, kind })), moments, stats, commentary, lineups, box, leaders, injuries, form,
+    match: { ...match, tv: [...tv.keys()] }, periods, info, tv: [...tv].map(([name, kind]) => ({ name, kind })), moments, stats, commentary, lineups, box, leaders, injuries, form, recent, momentum,
     h2h: text(summary?.seasonseries?.[0]?.summary), meetings, table, winChance: num(wp?.homeWinPercentage), line,
     news: (summary?.news?.articles ?? []).slice(0, 3).map((a: Entry) => ({ headline: text(a?.headline) ?? "", link: text(a?.links?.web?.href) })).filter((a: { headline: string }) => a.headline),
     link: match.link,

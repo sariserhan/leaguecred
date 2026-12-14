@@ -217,15 +217,3 @@ export function momentumOf(results: Array<"W" | "D" | "L">): Momentum {
   if (losses === 2) return { form, temp: null, label: "2 defeats in a row" };
   return { form, temp: null, label: null };
 }
-
-export type Meeting = { kickoff: string; league: string; home: string; away: string; homeScore: number; awayScore: number };
-
-/** Past meetings as a tally from one side's view: its wins, the draws and the other's wins. */
-export function meetingTally(meetings: Meeting[], slug: string) {
-  let won = 0, drawn = 0, lost = 0;
-  for (const m of meetings) {
-    const mine = m.home === slug ? m.homeScore : m.awayScore, theirs = m.home === slug ? m.awayScore : m.homeScore;
-    if (mine > theirs) won++; else if (mine < theirs) lost++; else drawn++;
-  }
-  return { won, drawn, lost };
-}
