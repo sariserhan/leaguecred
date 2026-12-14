@@ -3,7 +3,7 @@ import "server-only";
 import { sqlClient } from "@/db";
 import { getTeamProfile, type TeamFixture } from "@/data/teams";
 import { readSharedJson, type ScoresCache } from "@/services/sports-intel-scores";
-import { readNews, type Article } from "@/services/sports-intel-matches";
+import { readNews, readTeamNews, type Article } from "@/services/sports-intel-matches";
 import {
   BY_SLUG, INTEL_LEAGUES, https, leadersOf, leadersUrl, rosterUrl, seasonStats, momentumOf, squadOf, standingsUrl, tablesOf, topOf,
   type IntelLeague, type LeaderBoard, type SeasonStats, type Momentum, type SquadGroup, type Table, type TopClub,
@@ -14,9 +14,9 @@ export { parseLeagueRequest, parseTeamRequest } from "@/services/sports-intel-le
 /**
  * The Sports Intel page's Leagues and Teams tabs. Built on what LeagueCred already keeps: its
  * competitions, clubs, fixtures and team profiles, and the ESPN ids stored beside each club. Only
- * three things are read from ESPN as they are asked for, and shared for 45 seconds like the
- * Matchday reads: the grouped table (conferences and divisions included), the scoring leaders and
- * a club's squad. Admin only; nothing is stored.
+ * four things are read from ESPN as they are asked for, and shared for 45 seconds like the
+ * Matchday reads: the grouped table (conferences and divisions included), the scoring leaders, and
+ * a club's squad and news. Admin only; nothing is stored.
  */
 
 // ---- Reading -------------------------------------------------------------------------------
@@ -224,6 +224,7 @@ export type TeamView = {
   upcoming: TeamFixture[];
   recent: TeamFixture[];
   squad: SquadGroup[] | null;
+  news: Article[];
 };
 
 /** One club: LeagueCred's profile and fixtures, its place in ESPN's table and its squad. */
@@ -248,9 +249,10 @@ export async function readTeam(slug: string, deps: Deps = {}): Promise<TeamView 
     where (f.home_team_id = ${profile.team.id} or f.away_team_id = ${profile.team.id}) and f.status = 'finished'
       and f.home_score is not null and f.away_score is not null ${league ? sqlClient`and f.league_id = (select id from leagues where slug = ${league.slug})` : sqlClient``}`;
 
-  const [tables, rosterJson] = await Promise.all([
+  const [tables, rosterJson, news] = await Promise.all([
     intel ? leagueTables(intel, deps) : Promise.resolve(null),
     intel && espnId ? readSharedJson(rosterUrl(intel, espnId), deps.request ?? fetch, deps.cache, deps.now) : Promise.resolve(null),
+    intel && espnId ? readTeamNews({ sport: intel.sport, league: intel.code }, espnId, deps.request ?? fetch, deps.cache, deps.now) : Promise.resolve([] as Article[]),
   ]);
   let position: TeamView["position"] = null;
   for (const t of tables ?? []) {
@@ -265,6 +267,7 @@ export async function readTeam(slug: string, deps: Deps = {}): Promise<TeamView 
     stats: seasonStats(played.map((p) => ({ home: p.home, scored: p.scored, conceded: p.conceded, kickoff: new Date(p.kickoff_at).toISOString() }))),
     upcoming: profile.upcoming, recent: profile.recent,
     squad: rosterJson && intel ? squadOf(rosterJson, intel.sport) : null,
+    news,
   };
 }
 

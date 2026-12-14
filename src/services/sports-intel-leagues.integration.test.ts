@@ -16,7 +16,7 @@ const fixtureId = crypto.randomUUID();
 const soonId = crypto.randomUUID();
 const laterId = crypto.randomUUID();
 
-/** ESPN as the routes would read it: a table naming Galatasaray by its ESPN id, a squad, no leaders or news. */
+/** ESPN as the routes would read it: a table naming Galatasaray by its ESPN id, a squad and its news; no leaders or league news. */
 const espn: typeof fetch = async (input) => {
   const url = String(input);
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -24,6 +24,7 @@ const espn: typeof fetch = async (input) => {
     { team: { id: espnId, displayName: "Galatasaray (ESPN spelling)" }, stats: [{ name: "rank", value: 1, displayValue: "1" }, { name: "points", value: 30, displayValue: "30" }] },
     { team: { id: "1", displayName: "Unknown FC" }, stats: [{ name: "rank", value: 2, displayValue: "2" }] },
   ] } }] });
+  if (url.includes(`/soccer/tur.1/news?team=${espnId}&`)) return json({ articles: [{ id: "9", headline: "Galatasaray win the derby", published: "2026-12-13T20:00:00Z", links: { web: { href: "https://www.espn.com/soccer/story/9" } } }] });
   if (url.endsWith(`/teams/${espnId}/roster`)) return json({ athletes: [{ displayName: "Mauro Icardi", jersey: "9", position: { abbreviation: "F" }, injuries: [{ status: "Out" }] }] });
   return new Response("{}", { status: 404 });
 };
@@ -83,12 +84,14 @@ describe("the Sports Intel Teams tab", () => {
     expect(view!.stats.home.played).toBe(1);
     expect(view!.squad?.[0]?.players[0]).toMatchObject({ name: "Mauro Icardi", injury: "Out" });
     expect(view!.upcoming.length).toBeGreaterThan(0);
+    expect(view!.news).toEqual([expect.objectContaining({ headline: "Galatasaray win the derby", link: "https://www.espn.com/soccer/story/9" })]);
   });
 
   it("has no squad for a club without an ESPN id, and nothing for an unknown slug", async () => {
     const view = await readTeam("fenerbahce", { request: espn, cache: new Map() });
     expect(view!.team.espnId).toBeNull();
     expect(view!.squad).toBeNull();
+    expect(view!.news).toEqual([]);
     expect(await readTeam(`no-such-club-${tag}`, { request: espn, cache: new Map() })).toBeNull();
   });
 });

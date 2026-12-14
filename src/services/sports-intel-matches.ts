@@ -356,6 +356,8 @@ export function parseNewsRequest(body: unknown): League[] | null {
 }
 
 export const newsUrl = (b: League) => `${SITE}/${b.sport}/${encodeURIComponent(b.league)}/news?limit=10`;
+/** The same feed narrowed by ESPN to the stories tagged with one team. */
+export const teamNewsUrl = (b: League, team: string) => `${SITE}/${b.sport}/${encodeURIComponent(b.league)}/news?team=${encodeURIComponent(team)}&limit=10`;
 
 /** ESPN links and pictures only, over https (its feed still gives some links as http). */
 const espnHref = (value: unknown, host: RegExp) => {
@@ -392,4 +394,11 @@ export async function readNews(leagues: League[], request: typeof fetch = fetch,
     .filter((a) => { const key = a.headline.toLowerCase(); if (seen.has(a.id) || seen.has(key)) return false; seen.add(a.id); seen.add(key); return true; })
     .slice(0, MAX_ARTICLES);
   return { checkedAt: new Date(now).toISOString(), articles };
+}
+
+/** One team's news, newest first: the Teams tab's News card. Empty if ESPN did not answer. */
+export async function readTeamNews(b: League, team: string, request: typeof fetch = fetch, cache?: ScoresCache, now = Date.now()): Promise<Article[]> {
+  const json = await readSharedJson(teamNewsUrl(b, team), request, cache, now).catch(() => null);
+  if (json === null) return [];
+  return articlesOf(json, b.league).sort((x, y) => Date.parse(y.published ?? "") - Date.parse(x.published ?? "") || 0).slice(0, 8);
 }

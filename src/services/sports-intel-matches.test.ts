@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_LEAGUES, MAX_NEWS_LEAGUES, articlesOf, dayUrl, newsUrl, parseNewsRequest, readNews, detailOf, matchesOf, parseDayRequest, parseMatchRequest, readDay, readMatch, summaryUrl } from "@/services/sports-intel-matches";
+import { MAX_LEAGUES, MAX_NEWS_LEAGUES, articlesOf, dayUrl, newsUrl, parseNewsRequest, readNews, readTeamNews, teamNewsUrl, detailOf, matchesOf, parseDayRequest, parseMatchRequest, readDay, readMatch, summaryUrl } from "@/services/sports-intel-matches";
 
 const team = (id: string, name: string) => ({ id, displayName: name, shortDisplayName: name, abbreviation: name.slice(0, 3).toUpperCase(), logo: `https://a.espncdn.com/${id}.png` });
 const competitor = (side: "home" | "away", id: string, name: string, score: string, extra: object = {}) => ({ homeAway: side, score, team: team(id, name), ...extra });
@@ -237,5 +237,15 @@ describe("the Scores tab's latest news", () => {
     }) as typeof fetch;
     const out = await readNews([{ sport: "basketball", league: "nba" }, { sport: "soccer", league: "eng.1" }, { sport: "hockey", league: "nhl" }], request, new Map());
     expect(out.articles.map((a) => a.headline)).toEqual(["New", "Shared story", "Old"]);
+  });
+
+  it("reads one team's feed newest first, and nothing if ESPN does not answer", async () => {
+    const eng = { sport: "soccer", league: "eng.1" };
+    expect(teamNewsUrl(eng, "331")).toBe("https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/news?team=331&limit=10");
+    const asked: string[] = [];
+    const request = (async (url: string) => { asked.push(url); return Response.json(feed("eng.1", [["1", "Older", "2026-12-11T10:00:00Z"], ["2", "Newer", "2026-12-13T16:00:00Z"]])); }) as typeof fetch;
+    expect((await readTeamNews(eng, "331", request, new Map())).map((a) => a.headline)).toEqual(["Newer", "Older"]);
+    expect(asked).toEqual([teamNewsUrl(eng, "331")]);
+    expect(await readTeamNews(eng, "331", (async () => new Response("busy", { status: 503 })) as typeof fetch, new Map())).toEqual([]);
   });
 });

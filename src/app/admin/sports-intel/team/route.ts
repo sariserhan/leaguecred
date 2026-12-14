@@ -5,7 +5,7 @@ import { parseTeamRequest, readTeam } from "@/services/sports-intel-leagues";
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 // The Sports Intel page's Teams tab: one of LeagueCred's clubs, with its record, place in the
-// table, games and squad. Admin only, same origin, nothing stored.
+// table, games, squad and ESPN news. Admin only, same origin, nothing stored.
 export async function POST(request: Request) {
   await requireAdmin();
   if (!isSameOrigin(request.headers)) return Response.json({ error: "Send this from the admin page." }, { status: 403, headers: NO_STORE });
