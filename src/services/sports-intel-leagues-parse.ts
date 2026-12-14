@@ -190,3 +190,42 @@ export function seasonStats(games: Played[]): SeasonStats {
   return { all, home, away, form: results.slice(-5).reverse(), streak, cleanSheets, failedToScore, biggestWin: score(best), heaviestLoss: score(worst) };
 }
 
+
+// ---- Top 3: how a side comes into a game ---------------------------------------------------------
+
+export type Momentum = { form: Array<"W" | "D" | "L">; temp: "hot" | "cold" | null; label: string | null };
+
+/**
+ * Whether a side comes in hot or cold, from its latest results, newest first (up to ten, so a run
+ * longer than five still counts). Hot: four wins in the last five, or three in a row. Cold: three
+ * defeats in the last five, three in a row, or five games without a win. Otherwise the run worth
+ * naming, if any (unbeaten in four, two wins in a row), with no temperature.
+ */
+export function momentumOf(results: Array<"W" | "D" | "L">): Momentum {
+  const form = results.slice(0, 5);
+  if (!form.length) return { form, temp: null, label: null };
+  const run = (ok: (r: "W" | "D" | "L") => boolean) => { let n = 0; while (n < results.length && ok(results[n]!)) n++; return n; };
+  const wins = run((r) => r === "W"), losses = run((r) => r === "L"), unbeaten = run((r) => r !== "L"), winless = run((r) => r !== "W");
+  const w5 = form.filter((r) => r === "W").length, l5 = form.filter((r) => r === "L").length;
+  if (wins >= 3) return { form, temp: "hot", label: `${wins} wins in a row` };
+  if (losses >= 3) return { form, temp: "cold", label: `${losses} defeats in a row` };
+  if (w5 >= 4) return { form, temp: "hot", label: `${w5} wins in the last ${form.length}` };
+  if (l5 >= 3) return { form, temp: "cold", label: `${l5} defeats in the last ${form.length}` };
+  if (winless >= 5) return { form, temp: "cold", label: `${winless} games without a win` };
+  if (unbeaten >= 4) return { form, temp: null, label: `Unbeaten in ${unbeaten}` };
+  if (wins === 2) return { form, temp: null, label: "2 wins in a row" };
+  if (losses === 2) return { form, temp: null, label: "2 defeats in a row" };
+  return { form, temp: null, label: null };
+}
+
+export type Meeting = { kickoff: string; league: string; home: string; away: string; homeScore: number; awayScore: number };
+
+/** Past meetings as a tally from one side's view: its wins, the draws and the other's wins. */
+export function meetingTally(meetings: Meeting[], slug: string) {
+  let won = 0, drawn = 0, lost = 0;
+  for (const m of meetings) {
+    const mine = m.home === slug ? m.homeScore : m.awayScore, theirs = m.home === slug ? m.awayScore : m.homeScore;
+    if (mine > theirs) won++; else if (mine < theirs) lost++; else drawn++;
+  }
+  return { won, drawn, lost };
+}

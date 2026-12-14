@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { INTEL_LEAGUES, leadersOf, leadersUrl, parseLeagueRequest, parseTeamRequest, rosterUrl, seasonStats, squadOf, standingsUrl, tablesOf, topOf } from "@/services/sports-intel-leagues-parse";
+import { INTEL_LEAGUES, leadersOf, leadersUrl, parseLeagueRequest, parseTeamRequest, rosterUrl, seasonStats, squadOf, standingsUrl, tablesOf, topOf, momentumOf, meetingTally } from "@/services/sports-intel-leagues-parse";
 
 const stat = (name: string, displayValue: string, value?: number) => ({ name, displayValue, value: value ?? Number(displayValue) });
 const entry = (id: string, name: string, stats: object[], note?: object) => ({ team: { id, displayName: name, logos: [{ href: `https://a.espncdn.com/${id}.png` }] }, stats, ...(note ? { note } : {}) });
@@ -41,6 +41,24 @@ describe("the Top 3 tab", () => {
     const row = (id: string, rank: number) => ({ rank, espnId: id, team: `T${id}`, slug: `t${id}`, logo: null, note: null, cells: [] });
     const top = topOf([{ name: "East", columns: [], rows: [row("1", 1), row("2", 2), row("3", 3), row("4", 4)] }, { name: "West", columns: [], rows: [row("5", 1), row("6", 2)] }]);
     expect(top.map((t) => [t.table, t.rank, t.slug])).toEqual([["East", 1, "t1"], ["East", 2, "t2"], ["East", 3, "t3"], ["West", 1, "t5"], ["West", 2, "t6"]]);
+  });
+
+  it("calls a side hot or cold from its latest results, newest first", () => {
+    expect(momentumOf(["W", "W", "W", "L", "D"])).toEqual({ form: ["W", "W", "W", "L", "D"], temp: "hot", label: "3 wins in a row" });
+    expect(momentumOf(["W", "D", "W", "W", "W"])).toMatchObject({ temp: "hot", label: "4 wins in the last 5" });
+    expect(momentumOf(["L", "L", "L", "W", "W"])).toMatchObject({ temp: "cold", label: "3 defeats in a row" });
+    expect(momentumOf(["L", "W", "L", "D", "L"])).toMatchObject({ temp: "cold", label: "3 defeats in the last 5" });
+    expect(momentumOf(["D", "L", "D", "D", "L", "D"])).toMatchObject({ temp: "cold", label: "6 games without a win" });
+    expect(momentumOf(["W", "D", "D", "W", "L"])).toMatchObject({ temp: null, label: "Unbeaten in 4" });
+    expect(momentumOf(["W", "L", "D", "L", "W"])).toMatchObject({ temp: null, label: null });
+    // A run longer than five counts, though only five are shown.
+    expect(momentumOf(["W", "W", "W", "W", "W", "W", "W", "L"])).toMatchObject({ form: ["W", "W", "W", "W", "W"], label: "7 wins in a row" });
+    expect(momentumOf([])).toEqual({ form: [], temp: null, label: null });
+  });
+
+  it("tallies past meetings from one side's view", () => {
+    const m = (home: string, away: string, h: number, a: number) => ({ kickoff: "2026-01-01T00:00:00Z", league: "PL", home, away, homeScore: h, awayScore: a });
+    expect(meetingTally([m("ars", "che", 2, 1), m("che", "ars", 1, 1), m("che", "ars", 3, 0)], "ars")).toEqual({ won: 1, drawn: 1, lost: 1 });
   });
 
   it("is asked for with { top: true }", () => {
