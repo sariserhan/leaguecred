@@ -36,21 +36,37 @@ export async function readLeagues(): Promise<LeagueListing[]> {
   return rows.map((r) => { const l = BY_SLUG.get(r.slug)!; return { slug: r.slug, code: l.code, sport: l.sport, name: r.name, short: r.short_name, country: r.country, logo: https(r.logo_url) }; });
 }
 
-/** ESPN team id to LeagueCred's club page, for the rows of a table. */
-async function clubsByEspnId(ids: string[]) {
-  if (!ids.length) return new Map<string, { slug: string; name: string; logo: string | null }>();
-  const rows = await sqlClient<Array<{ external_id: string; slug: string; name: string; logo_url: string | null }>>`
-    select a.provider_external_id as external_id, t.slug, t.name, t.logo_url
-    from team_provider_aliases a join teams t on t.id = a.team_id
-    where a.provider = 'espn-web' and a.provider_external_id = any(${ids})`;
-  return new Map(rows.map((r) => [r.external_id, { slug: r.slug, name: r.name, logo: https(r.logo_url) }]));
+/**
+ * ESPN team id to LeagueCred's club page, for the rows of one league's table. ESPN numbers each
+ * sport's teams on its own (NBA, NFL, NHL and MLB all use 1 to 34), and LeagueCred keeps one club
+ * per id, so the id alone can name another sport's club: only clubs of this league count, and a
+ * club whose id went to another sport is found by its name within the league.
+ */
+async function clubsByEspnId(leagueSlug: string, rows: Array<{ espnId: string; team: string }>) {
+  const out = new Map<string, { slug: string; name: string; logo: string | null }>();
+  if (!rows.length) return out;
+  const members = await sqlClient<Array<{ id: string; slug: string; name: string; logo_url: string | null; external_id: string | null }>>`
+    select distinct t.id, t.slug, t.name, t.logo_url, a.provider_external_id as external_id
+    from teams t
+    join league_team_memberships m on m.team_id = t.id
+    join leagues l on l.id = m.league_id and l.slug = ${leagueSlug}
+    left join team_provider_aliases a on a.team_id = t.id and a.provider = 'espn-web'`;
+  const club = (r: (typeof members)[number]) => ({ slug: r.slug, name: r.name, logo: https(r.logo_url) });
+  for (const r of members) if (r.external_id && !out.has(r.external_id)) out.set(r.external_id, club(r));
+  const byName = new Map(members.map((r) => [r.name.toLowerCase(), r]));
+  for (const row of rows) {
+    if (out.has(row.espnId)) continue;
+    const named = byName.get(row.team.toLowerCase());
+    if (named) out.set(row.espnId, club(named));
+  }
+  return out;
 }
 
 async function leagueTables(league: IntelLeague, deps: Deps): Promise<Table[] | null> {
   const json = await readSharedJson(standingsUrl(league), deps.request ?? fetch, deps.cache, deps.now);
   if (!json) return null;
   const tables = tablesOf(json, league.sport);
-  const clubs = await clubsByEspnId(tables.flatMap((t) => t.rows.map((r) => r.espnId)));
+  const clubs = await clubsByEspnId(league.slug, tables.flatMap((t) => t.rows));
   for (const t of tables) for (const r of t.rows) {
     const ours = clubs.get(r.espnId);
     // LeagueCred's spelling keeps the accents ESPN's table drops.

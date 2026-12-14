@@ -15,6 +15,9 @@ const espnId = String(900000000 + Math.floor(Math.random() * 99999));
 const fixtureId = crypto.randomUUID();
 const soonId = crypto.randomUUID();
 const laterId = crypto.randomUUID();
+// An ESPN id held by a club of another sport (ESPN numbers each sport's teams on its own).
+const otherTeam = crypto.randomUUID();
+const otherEspnId = String(800000000 + Math.floor(Math.random() * 99999));
 
 /** ESPN as the routes would read it: a table naming Galatasaray by its ESPN id, a squad and its news; no leaders or league news. */
 const espn: typeof fetch = async (input) => {
@@ -23,6 +26,7 @@ const espn: typeof fetch = async (input) => {
   if (url.endsWith("/soccer/tur.1/standings")) return json({ children: [{ name: "2026-27 Turkish Super Lig", standings: { entries: [
     { team: { id: espnId, displayName: "Galatasaray (ESPN spelling)" }, stats: [{ name: "rank", value: 1, displayValue: "1" }, { name: "points", value: 30, displayValue: "30" }] },
     { team: { id: "1", displayName: "Unknown FC" }, stats: [{ name: "rank", value: 2, displayValue: "2" }] },
+    { team: { id: otherEspnId, displayName: "Fenerbahçe" }, stats: [{ name: "rank", value: 3, displayValue: "3" }] },
   ] } }] });
   if (url.includes(`/soccer/tur.1/news?team=${espnId}&`)) return json({ articles: [{ id: "9", headline: "Galatasaray win the derby", published: "2026-12-13T20:00:00Z", links: { web: { href: "https://www.espn.com/soccer/story/9" } } }] });
   if (url.endsWith(`/teams/${espnId}/roster`)) return json({ athletes: [{ displayName: "Mauro Icardi", jersey: "9", position: { abbreviation: "F" }, injuries: [{ status: "Out" }] }] });
@@ -34,6 +38,8 @@ beforeAll(async () => {
     values (${superLig}, ${season}, ${galatasaray}, 'test', ${`intel-${tag}`}), (${superLig}, ${season}, ${fenerbahce}, 'test', ${`intel-${tag}`})
     on conflict (league_id, season_id, team_id) do nothing`;
   await sqlClient`insert into team_provider_aliases (provider, provider_external_id, team_id, source_name) values ('espn-web', ${espnId}, ${galatasaray}, 'Galatasaray')`;
+  await sqlClient`insert into teams (id, provider, provider_external_id, name, slug, short_name) values (${otherTeam}, 'test', ${`intel-${tag}-other`}, ${`Other Sport ${tag}`}, ${`other-sport-${tag}`}, 'OTH')`;
+  await sqlClient`insert into team_provider_aliases (provider, provider_external_id, team_id, source_name) values ('espn-web', ${otherEspnId}, ${otherTeam}, 'Other Sport')`;
   await sqlClient`insert into fixtures (id, provider, provider_external_id, league_id, season_id, matchweek_id, home_team_id, away_team_id, kickoff_at, status, home_score, away_score, winner_team_id, last_synced_at)
     values (${fixtureId}, 'test', ${`intel-${tag}`}, ${superLig}, ${season}, ${matchweek}, ${galatasaray}, ${fenerbahce}, now() - interval '3 days', 'finished', 3, 1, ${galatasaray}, now())`;
   // Galatasaray at home in two days, and again in nine: only the first is this week.
@@ -44,7 +50,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await sqlClient`delete from fixtures where id = any(${[fixtureId, soonId, laterId]})`;
-  await sqlClient`delete from team_provider_aliases where provider = 'espn-web' and provider_external_id = ${espnId}`;
+  await sqlClient`delete from team_provider_aliases where provider = 'espn-web' and provider_external_id = any(${[espnId, otherEspnId]})`;
+  await sqlClient`delete from teams where id = ${otherTeam}`;
   await sqlClient`delete from league_team_memberships where source_scope = ${`intel-${tag}`}`;
 });
 
@@ -61,6 +68,8 @@ describe("the Sports Intel Leagues tab", () => {
     const [table] = view!.tables!;
     expect(table!.rows[0]).toMatchObject({ team: "Galatasaray", slug: "galatasaray", rank: 1 });
     expect(table!.rows[1]).toMatchObject({ team: "Unknown FC", slug: null });
+    // The id names a club outside this league, so the row is matched by name within the league.
+    expect(table!.rows[2]).toMatchObject({ slug: "fenerbahce", rank: 3 });
     expect(view!.fixtures.recent.some((f) => f.id === fixtureId && f.home.score === 3 && f.away.slug === "fenerbahce")).toBe(true);
     expect(view!.fixtures.upcoming.length).toBeGreaterThan(0);
     expect(view!.clubs.map((c) => c.slug)).toEqual(expect.arrayContaining(["galatasaray", "fenerbahce"]));
@@ -79,7 +88,7 @@ describe("the Sports Intel Teams tab", () => {
     expect(view).not.toBeNull();
     expect(view!.team).toMatchObject({ slug: "galatasaray", espnId });
     expect(view!.league?.slug).toBe("super-lig");
-    expect(view!.position).toMatchObject({ rank: 1, of: 2 });
+    expect(view!.position).toMatchObject({ rank: 1, of: 3 });
     expect(view!.stats.all).toMatchObject({ won: 1, scored: 3, conceded: 1 });
     expect(view!.stats.home.played).toBe(1);
     expect(view!.squad?.[0]?.players[0]).toMatchObject({ name: "Mauro Icardi", injury: "Out" });
@@ -101,17 +110,18 @@ describe("the Sports Intel Top 3 tab", () => {
     const view = await readTopWeek({ request: espn, cache: new Map() });
     expect(view.days).toBe(7);
     const lig = view.leagues.find((l) => l.league.slug === "super-lig");
-    expect(lig!.top.map((t) => t.slug)).toEqual(["galatasaray", null]);
+    expect(lig!.top.map((t) => t.slug)).toEqual(["galatasaray", null, "fenerbahce"]);
     const ids = lig!.games.map((g) => g.id);
     expect(ids).toContain(soonId);
     expect(ids).not.toContain(laterId);
     expect(ids).not.toContain(fixtureId);
-    expect(lig!.games.every((g) => g.home.slug === "galatasaray" || g.away.slug === "galatasaray")).toBe(true);
+    const tops = ["galatasaray", "fenerbahce"];
+    expect(lig!.games.every((g) => tops.includes(g.home.slug) || tops.includes(g.away.slug))).toBe(true);
     // Galatasaray beat Fenerbahçe 3-1 three days ago, at home: the latest result of each.
     const soon = lig!.games.find((g) => g.id === soonId)!;
     expect(soon.leagueSlug).toBe("super-lig");
-    expect(soon.detail.home.rank).toEqual({ rank: 1, table: null, of: 2 });
-    expect(soon.detail.away.rank).toBeNull();
+    expect(soon.detail.home.rank).toEqual({ rank: 1, table: null, of: 3 });
+    expect(soon.detail.away.rank).toEqual({ rank: 3, table: null, of: 3 });
     expect(soon.detail.home.form[0]).toBe("W");
     expect(soon.detail.away.form[0]).toBe("L");
     expect(soon.detail.home.venue).toMatchObject({ won: 1, scored: 3, conceded: 1 });

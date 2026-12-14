@@ -2,7 +2,7 @@
 
 ## In Progress
 
-None.
+- [ ] Sports Intel Top 3 had no NBA or NFL (14 Dec, the owner's report). ESPN numbers each sport's teams on its own (NBA, NFL, NHL and MLB all use about 1–34) and team_provider_aliases keeps one club per (espn-web, id), so the lookup from an ESPN table row to a club could name another sport's club; the top three then matched no game in their league. clubsByEspnId now only takes clubs of that league, and finds a club whose id went to another sport by its name within the league. Also fixes those rows on the Leagues tab. Integration test added (an id held by a club outside the league). After deploying, check Top 3 lists NBA and NFL; if one is still missing, the league may be disabled or its clubs' names differ from ESPN's.
 
 ## Next
 
