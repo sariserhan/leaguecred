@@ -4,7 +4,7 @@ import { LIMITS, parseBettorSettings, saveBettorSettings } from "@/services/spor
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
-// The Sports Intel Results tab's rules form: the paper bettors' minimum stake and minimum payout,
+// The Sports Intel Simulation tab's rules form: the paper bettors' minimum stake and minimum payout,
 // used from that project's next daily run. Authorization runs first, and only the page itself may send.
 export async function POST(request: Request) {
   await requireAdmin();

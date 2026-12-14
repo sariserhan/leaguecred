@@ -2,7 +2,7 @@ import { serverEnv } from "@/lib/env";
 import { sportsIntelClient } from "@/services/sports-intel-dashboard";
 
 /**
- * The owner's rules for Sports Intel's paper bettors, set on the page's Results tab: the smallest
+ * The owner's rules for Sports Intel's paper bettors, set on the page's Simulation tab: the smallest
  * stake a bettor may place and the smallest payout (as a multiple of the stake) any slip must have.
  * Each save adds a row to Sports Intel's bettor_settings table, which LeagueCred's login there may
  * add to and never read; that project's next daily run takes the newest row.
