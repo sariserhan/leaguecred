@@ -1,0 +1,88 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { sqlClient } from "@/db";
+import { readLeague, readLeagues, readTeam } from "@/services/sports-intel-leagues";
+
+// The seed's Süper Lig, its season and matchweek, and two of its clubs.
+const superLig = "10000000-0000-4000-8000-000000000001";
+const season = "20000000-0000-4000-8000-000000000001";
+const matchweek = "30000000-0000-4000-8000-000000000001";
+const galatasaray = "40000000-0000-4000-8000-000000000001";
+const fenerbahce = "40000000-0000-4000-8000-000000000003";
+
+const tag = crypto.randomUUID().slice(0, 8);
+const espnId = String(900000000 + Math.floor(Math.random() * 99999));
+const fixtureId = crypto.randomUUID();
+
+/** ESPN as the routes would read it: a table naming Galatasaray by its ESPN id, a squad, no leaders or news. */
+const espn: typeof fetch = async (input) => {
+  const url = String(input);
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  if (url.endsWith("/soccer/tur.1/standings")) return json({ children: [{ name: "2026-27 Turkish Super Lig", standings: { entries: [
+    { team: { id: espnId, displayName: "Galatasaray (ESPN spelling)" }, stats: [{ name: "rank", value: 1, displayValue: "1" }, { name: "points", value: 30, displayValue: "30" }] },
+    { team: { id: "1", displayName: "Unknown FC" }, stats: [{ name: "rank", value: 2, displayValue: "2" }] },
+  ] } }] });
+  if (url.endsWith(`/teams/${espnId}/roster`)) return json({ athletes: [{ displayName: "Mauro Icardi", jersey: "9", position: { abbreviation: "F" }, injuries: [{ status: "Out" }] }] });
+  return new Response("{}", { status: 404 });
+};
+
+beforeAll(async () => {
+  await sqlClient`insert into league_team_memberships (league_id, season_id, team_id, source_provider, source_scope)
+    values (${superLig}, ${season}, ${galatasaray}, 'test', ${`intel-${tag}`}), (${superLig}, ${season}, ${fenerbahce}, 'test', ${`intel-${tag}`})
+    on conflict (league_id, season_id, team_id) do nothing`;
+  await sqlClient`insert into team_provider_aliases (provider, provider_external_id, team_id, source_name) values ('espn-web', ${espnId}, ${galatasaray}, 'Galatasaray')`;
+  await sqlClient`insert into fixtures (id, provider, provider_external_id, league_id, season_id, matchweek_id, home_team_id, away_team_id, kickoff_at, status, home_score, away_score, winner_team_id, last_synced_at)
+    values (${fixtureId}, 'test', ${`intel-${tag}`}, ${superLig}, ${season}, ${matchweek}, ${galatasaray}, ${fenerbahce}, now() - interval '3 days', 'finished', 3, 1, ${galatasaray}, now())`;
+});
+
+afterAll(async () => {
+  await sqlClient`delete from fixtures where id = ${fixtureId}`;
+  await sqlClient`delete from team_provider_aliases where provider = 'espn-web' and provider_external_id = ${espnId}`;
+  await sqlClient`delete from league_team_memberships where source_scope = ${`intel-${tag}`}`;
+});
+
+describe("the Sports Intel Leagues tab", () => {
+  it("lists only the competitions LeagueCred follows on ESPN, with ESPN's code and sport", async () => {
+    const leagues = await readLeagues();
+    expect(leagues.find((l) => l.slug === "super-lig")).toMatchObject({ code: "tur.1", sport: "soccer", name: "Süper Lig" });
+    expect(leagues.some((l) => l.slug === "j1-league")).toBe(false);
+  });
+
+  it("reads a league's table onto LeagueCred's clubs, with its fixtures and clubs", async () => {
+    const view = await readLeague("super-lig", { request: espn, cache: new Map() });
+    expect(view).not.toBeNull();
+    const [table] = view!.tables!;
+    expect(table!.rows[0]).toMatchObject({ team: "Galatasaray", slug: "galatasaray", rank: 1 });
+    expect(table!.rows[1]).toMatchObject({ team: "Unknown FC", slug: null });
+    expect(view!.fixtures.recent.some((f) => f.id === fixtureId && f.home.score === 3 && f.away.slug === "fenerbahce")).toBe(true);
+    expect(view!.fixtures.upcoming.length).toBeGreaterThan(0);
+    expect(view!.clubs.map((c) => c.slug)).toEqual(expect.arrayContaining(["galatasaray", "fenerbahce"]));
+    expect(view!.leaders).toBeNull();
+    expect(view!.news).toEqual([]);
+  });
+
+  it("says nothing for a league that is not followed", async () => {
+    expect(await readLeague("j1-league", { request: espn, cache: new Map() })).toBeNull();
+  });
+});
+
+describe("the Sports Intel Teams tab", () => {
+  it("reads a club's place in the table, season numbers and squad", async () => {
+    const view = await readTeam("galatasaray", { request: espn, cache: new Map() });
+    expect(view).not.toBeNull();
+    expect(view!.team).toMatchObject({ slug: "galatasaray", espnId });
+    expect(view!.league?.slug).toBe("super-lig");
+    expect(view!.position).toMatchObject({ rank: 1, of: 2 });
+    expect(view!.stats.all).toMatchObject({ won: 1, scored: 3, conceded: 1 });
+    expect(view!.stats.home.played).toBe(1);
+    expect(view!.squad?.[0]?.players[0]).toMatchObject({ name: "Mauro Icardi", injury: "Out" });
+    expect(view!.upcoming.length).toBeGreaterThan(0);
+  });
+
+  it("has no squad for a club without an ESPN id, and nothing for an unknown slug", async () => {
+    const view = await readTeam("fenerbahce", { request: espn, cache: new Map() });
+    expect(view!.team.espnId).toBeNull();
+    expect(view!.squad).toBeNull();
+    expect(await readTeam(`no-such-club-${tag}`, { request: espn, cache: new Map() })).toBeNull();
+  });
+});

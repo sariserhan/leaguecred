@@ -25,7 +25,8 @@ export const MAX_DAYS = 60;
 const PARALLEL = 8;
 
 export type League = { sport: string; league: string };
-export type Side = { name: string; short: string; logo: string | null; score: number | null; record: string | null; winner: boolean };
+/** id: ESPN's team id, which the Teams tab's starred clubs are matched on. */
+export type Side = { id: string | null; name: string; short: string; logo: string | null; score: number | null; record: string | null; winner: boolean };
 export type Mark = { side: "home" | "away"; clock: string; who: string; kind: "goal" | "pen" | "og" | "red" };
 export type Match = {
   id: string; sport: string; league: string; kickoff: string; state: string | null; detail: string | null; done: boolean;
@@ -78,6 +79,7 @@ const espnLink = (links: Entry) => {
 function sideOf(c: Entry, started: boolean): Side {
   const team = c?.team ?? {};
   return {
+    id: /^\d{1,12}$/.test(String(team.id ?? "")) ? String(team.id) : null,
     name: text(team.displayName) ?? text(team.name) ?? "", short: text(team.shortDisplayName) ?? text(team.abbreviation) ?? text(team.displayName) ?? "",
     logo: logoOf(team), score: started ? num(typeof c?.score === "object" ? c.score?.value ?? c.score?.displayValue : c?.score) : null,
     record: text(c?.records?.[0]?.summary) ?? text(c?.record?.[0]?.displayValue) ?? text(c?.form), winner: c?.winner === true,
