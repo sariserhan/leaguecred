@@ -82,6 +82,12 @@ export const ESPN_FIXTURE_COMPETITIONS = [
   { leagueSlug: "austria-bundesliga", externalId: "aut.1" },
   { leagueSlug: "denmark-superliga", externalId: "den.1" },
   { leagueSlug: "super-league-greece", externalId: "gre.1" },
+  // Second divisions, kept only for the Sports Intel tabs (leagues.sports_intel_only, never public).
+  { leagueSlug: "serie-b", externalId: "ita.2" },
+  { leagueSlug: "laliga-2", externalId: "esp.2" },
+  { leagueSlug: "2-bundesliga", externalId: "ger.2" },
+  { leagueSlug: "ligue-2", externalId: "fra.2" },
+  { leagueSlug: "efl-league-one", externalId: "eng.3" },
   { leagueSlug: "nba", externalId: "nba", sportPath: "basketball" },
   { leagueSlug: "nfl", externalId: "nfl", sportPath: "football" },
   { leagueSlug: "mlb", externalId: "mlb", sportPath: "baseball" },

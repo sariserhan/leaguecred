@@ -45,7 +45,8 @@ export async function synchronizeFixtures(provider: FixtureProvider, now = new D
       from leagues l
       join countries c on c.id = l.country_id
       join seasons s on s.league_id = l.id and s.is_current = true
-      where l.enabled = true order by l.priority`;
+      -- A Sports Intel league is synced too, though it stays off the public site.
+      where (l.enabled = true or l.sports_intel_only = true) order by l.priority`;
     const sourceIds = provider.competitions
       ? new Map(provider.competitions.map((competition) => [competition.leagueSlug, competition.externalId]))
       : null;

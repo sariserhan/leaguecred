@@ -30,7 +30,8 @@ export async function addSlipCandidate(fixtureId: string): Promise<SlipActionRes
   }
 
   const [fixture] = await sqlClient<Array<{ id: string }>>`
-    select id from fixtures where id = ${parsed.data} and status = 'scheduled' and kickoff_at > now()`;
+    select f.id from fixtures f join leagues l on l.id = f.league_id and l.enabled = true
+    where f.id = ${parsed.data} and f.status = 'scheduled' and f.kickoff_at > now()`;
   if (!fixture) return { ok: false, message: "That match has already kicked off." };
 
   await sqlClient`insert into slip_candidates (user_id, fixture_id) values (${session.user.id}, ${parsed.data})

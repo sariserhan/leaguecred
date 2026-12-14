@@ -1,3 +1,4 @@
+import { SPORTS_INTEL_LEAGUES } from "@/db/sports-intel-leagues";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ESPN_EVENT_LIMIT, ESPN_FIXTURE_COMPETITIONS, EspnFixtureProvider, espnMonths, espnSportPath, mapEspnEvent, normalizeEspnStatus } from "@/providers/espn-fixtures";
@@ -9,12 +10,19 @@ const scheduledFixture = {
 
 describe("ESPN fixture provider", () => {
   it("covers every enabled competition", () => {
-    expect(ESPN_FIXTURE_COMPETITIONS).toHaveLength(27);
+    // 27 public competitions and the five second divisions kept only for Sports Intel.
+    expect(ESPN_FIXTURE_COMPETITIONS).toHaveLength(32);
     expect(ESPN_FIXTURE_COMPETITIONS.map((entry) => entry.leagueSlug)).toContain("denmark-superliga");
     expect(ESPN_FIXTURE_COMPETITIONS.map((entry) => entry.leagueSlug)).toContain("premier-league");
     expect(ESPN_FIXTURE_COMPETITIONS.map((entry) => entry.leagueSlug)).toContain("efl-championship");
     expect(ESPN_FIXTURE_COMPETITIONS.map((entry) => entry.leagueSlug)).not.toContain("switzerland-super-league");
     expect(ESPN_FIXTURE_COMPETITIONS.map((entry) => entry.leagueSlug)).not.toContain("czech-republic-czech-liga");
+  });
+
+  it("syncs every league kept only for Sports Intel, under ESPN's code", () => {
+    for (const league of SPORTS_INTEL_LEAGUES) {
+      expect(ESPN_FIXTURE_COMPETITIONS).toContainEqual({ leagueSlug: league.slug, externalId: league.code });
+    }
   });
 
   describe("espnSportPath", () => {

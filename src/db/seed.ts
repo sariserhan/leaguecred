@@ -1,3 +1,4 @@
+import { seedSportsIntelLeagues } from "@/db/sports-intel-leagues";
 import { sqlClient } from "@/db";
 import { matchweekSlugBase } from "@/lib/matchweek-slug";
 import { teamSlug } from "@/lib/team-path";
@@ -68,6 +69,9 @@ async function main() {
     await sql`insert into seasons (id, league_id, provider_season, name, start_date, end_date, is_current)
       values (${ids.season}, ${ids.superLig}, '2026', '2026–27', '2026-07-01', '2027-06-30', true)
       on conflict (league_id, provider_season) do update set is_current = true, name = excluded.name`;
+
+    // The leagues kept for Sports Intel only, now that their countries exist.
+    await seedSportsIntelLeagues(sql);
 
     const teamRows = [
       [ids.galatasaray, "645", "Galatasaray", "GS"], [ids.kasimpasa, "1004", "Kasımpaşa", "KAS"],

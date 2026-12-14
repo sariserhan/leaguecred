@@ -281,6 +281,13 @@
       "when": 1797134196486,
       "tag": "0039_sports_intel_follows",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797279617431,
+      "tag": "0040_sports_intel_only_leagues",
+      "breakpoints": true
     }
   ]
 }

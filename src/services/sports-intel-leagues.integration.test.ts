@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sqlClient } from "@/db";
+import { getTeamProfile } from "@/data/teams";
 import { readLeague, readLeagues, readTeam, readTopWeek } from "@/services/sports-intel-leagues";
 
 // The seed's Süper Lig, its season and matchweek, and two of its clubs.
@@ -127,5 +128,34 @@ describe("the Sports Intel Top 3 tab", () => {
     expect(soon.detail.home.venue).toMatchObject({ won: 1, scored: 3, conceded: 1 });
     // The stub serves no other table, so every other followed league is listed as without one.
     expect(view.noTable.length).toBe((await readLeagues()).length - 1);
+  });
+});
+
+describe("leagues kept only for Sports Intel", () => {
+  const serieBGame = crypto.randomUUID();
+  afterAll(async () => { await sqlClient`delete from fixtures where id = ${serieBGame}`; });
+
+  it("lists the second divisions for Sports Intel while they stay off the public site", async () => {
+    const leagues = await readLeagues();
+    expect(leagues.find((l) => l.slug === "serie-b")).toMatchObject({ code: "ita.2", sport: "soccer" });
+    const [row] = await sqlClient<Array<{ enabled: boolean; sports_intel_only: boolean }>>`select enabled, sports_intel_only from leagues where slug = 'serie-b'`;
+    expect(row).toEqual({ enabled: false, sports_intel_only: true });
+  });
+
+  it("shows a club's Sports Intel league games to the Teams tab, never on its public page", async () => {
+    const [serieB] = await sqlClient<Array<{ league: string; season: string }>>`
+      select l.id as league, s.id as season from leagues l join seasons s on s.league_id = l.id and s.is_current where l.slug = 'serie-b'`;
+    const [week] = await sqlClient<Array<{ id: string }>>`
+      insert into matchweeks (league_id, season_id, provider_round_name, display_name, slug, start_at, lock_at, end_at)
+      values (${serieB!.league}, ${serieB!.season}, ${`intel-${tag}-b`}, 'Test week', ${`intel-${tag}-b`}, now(), now() + interval '1 day', now() + interval '7 days')
+      returning id`;
+    await sqlClient`insert into fixtures (id, provider, provider_external_id, league_id, season_id, matchweek_id, home_team_id, away_team_id, kickoff_at, status, last_synced_at)
+      values (${serieBGame}, 'test', ${`intel-${tag}-b`}, ${serieB!.league}, ${serieB!.season}, ${week!.id}, ${galatasaray}, ${fenerbahce}, now() + interval '1 day', 'scheduled', now())`;
+    const publicPage = await getTeamProfile("galatasaray");
+    expect(publicPage!.upcoming.some((f) => f.id === serieBGame)).toBe(false);
+    const intel = await getTeamProfile("galatasaray", true);
+    expect(intel!.upcoming.some((f) => f.id === serieBGame)).toBe(true);
+    await sqlClient`delete from fixtures where id = ${serieBGame}`;
+    await sqlClient`delete from matchweeks where id = ${week!.id}`;
   });
 });

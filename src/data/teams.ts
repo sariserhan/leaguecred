@@ -74,7 +74,11 @@ export const getTeamSlugByFormerSlug = cache(async function getTeamSlugByFormerS
   return row?.slug ?? null;
 });
 
-export const getTeamProfile = cache(async function getTeamProfile(teamSlug: string): Promise<TeamProfileData | null> {
+/**
+ * One club's page data. Only public leagues count, unless `sportsIntel` asks for the leagues kept for
+ * the Sports Intel tabs too (leagues.sports_intel_only), which must never reach the public page.
+ */
+export const getTeamProfile = cache(async function getTeamProfile(teamSlug: string, sportsIntel = false): Promise<TeamProfileData | null> {
   const [team] = await sqlClient<Array<{ id: string; name: string; slug: string; short_name: string; logo_url: string | null; country: string | null }>>`
     select t.id, t.name, t.slug, t.short_name, t.logo_url, c.name as country
     from teams t left join countries c on c.id = t.country_id
@@ -86,7 +90,7 @@ export const getTeamProfile = cache(async function getTeamProfile(teamSlug: stri
     sqlClient<Array<{ slug: string; name: string }>>`
       select distinct l.slug, l.name
       from league_team_memberships membership
-      join leagues l on l.id = membership.league_id and l.enabled = true
+      join leagues l on l.id = membership.league_id and (l.enabled = true or (${sportsIntel} and l.sports_intel_only = true))
       join seasons s on s.id = membership.season_id and s.is_current = true
       where membership.team_id = ${team.id}
       order by l.name`,
@@ -99,6 +103,7 @@ export const getTeamProfile = cache(async function getTeamProfile(teamSlug: stri
         coalesce(sum(case when f.home_team_id = ${team.id} then f.away_score else f.home_score end) filter (where f.status = 'finished'), 0)::int as goals_against
       from fixtures f
       join seasons s on s.id = f.season_id and s.is_current = true
+      join leagues l on l.id = f.league_id and (l.enabled = true or (${sportsIntel} and l.sports_intel_only = true))
       where f.home_team_id = ${team.id} or f.away_team_id = ${team.id}`,
     sqlClient<FixtureRow[]>`
       select f.id, l.name as league_name, l.slug as league_slug,
@@ -108,7 +113,7 @@ export const getTeamProfile = cache(async function getTeamProfile(teamSlug: stri
         case when f.home_team_id = ${team.id} then f.home_score else f.away_score end as team_score,
         case when f.home_team_id = ${team.id} then f.away_score else f.home_score end as opponent_score
       from fixtures f
-      join leagues l on l.id = f.league_id
+      join leagues l on l.id = f.league_id and (l.enabled = true or (${sportsIntel} and l.sports_intel_only = true))
       join teams h on h.id = f.home_team_id
       join teams a on a.id = f.away_team_id
       where (f.home_team_id = ${team.id} or f.away_team_id = ${team.id})
@@ -123,7 +128,7 @@ export const getTeamProfile = cache(async function getTeamProfile(teamSlug: stri
         case when f.home_team_id = ${team.id} then f.home_score else f.away_score end as team_score,
         case when f.home_team_id = ${team.id} then f.away_score else f.home_score end as opponent_score
       from fixtures f
-      join leagues l on l.id = f.league_id
+      join leagues l on l.id = f.league_id and (l.enabled = true or (${sportsIntel} and l.sports_intel_only = true))
       join teams h on h.id = f.home_team_id
       join teams a on a.id = f.away_team_id
       where (f.home_team_id = ${team.id} or f.away_team_id = ${team.id})

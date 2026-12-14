@@ -26,12 +26,12 @@ export type LeagueListing = { slug: string; code: string; sport: string; name: s
 
 type Deps = { request?: typeof fetch; cache?: ScoresCache; now?: number };
 
-/** LeagueCred's enabled competitions that the tabs cover, in its own order. */
+/** LeagueCred's enabled competitions that the tabs cover, and those kept only for them, in its own order. */
 export async function readLeagues(): Promise<LeagueListing[]> {
   const rows = await sqlClient<Array<{ slug: string; name: string; short_name: string; logo_url: string | null; country: string | null }>>`
     select l.slug, l.name, l.short_name, l.logo_url, c.name as country
     from leagues l left join countries c on c.id = l.country_id
-    where l.enabled = true and l.slug = any(${INTEL_LEAGUES.map((l) => l.slug)})
+    where (l.enabled = true or l.sports_intel_only = true) and l.slug = any(${INTEL_LEAGUES.map((l) => l.slug)})
     order by l.priority desc, l.name`;
   return rows.map((r) => { const l = BY_SLUG.get(r.slug)!; return { slug: r.slug, code: l.code, sport: l.sport, name: r.name, short: r.short_name, country: r.country, logo: https(r.logo_url) }; });
 }
@@ -245,7 +245,7 @@ export type TeamView = {
 
 /** One club: LeagueCred's profile and fixtures, its place in ESPN's table and its squad. */
 export async function readTeam(slug: string, deps: Deps = {}): Promise<TeamView | null> {
-  const profile = await getTeamProfile(slug);
+  const profile = await getTeamProfile(slug, true);
   if (!profile) return null;
   const [alias] = await sqlClient<Array<{ external_id: string }>>`
     select provider_external_id as external_id from team_provider_aliases where provider = 'espn-web' and team_id = ${profile.team.id} limit 1`;

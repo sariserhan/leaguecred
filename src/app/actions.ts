@@ -52,9 +52,10 @@ export async function castFixtureVote(fixtureId: string, choice: "home" | "away"
   try {
     const rows = await sqlClient.begin(async (sql) => {
       const [fixture] = await sql<Array<{ id: string }>>`
-        select id from fixtures
-        where id = ${parsed.data.fixtureId} and status = 'scheduled' and kickoff_at > now()
-        for update`;
+        select f.id from fixtures f
+        join leagues l on l.id = f.league_id and l.enabled = true
+        where f.id = ${parsed.data.fixtureId} and f.status = 'scheduled' and f.kickoff_at > now()
+        for update of f`;
       if (!fixture) throw new Error("fixture is not open for voting");
 
       await sql`insert into fixture_votes (fixture_id, voter_id, choice)

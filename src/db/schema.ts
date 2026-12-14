@@ -141,6 +141,9 @@ export const leagues = pgTable("leagues", {
   sport: text("sport").default("football").notNull(),
   logoUrl: text("logo_url"),
   enabled: boolean("enabled").default(true).notNull(),
+  /** Kept only for the Sports Intel admin tabs: synced and read there while `enabled` stays off,
+   * so the league never shows on the public site (the second divisions, 14 Dec 2026). */
+  sportsIntelOnly: boolean("sports_intel_only").default(false).notNull(),
   priority: integer("priority").default(0).notNull(),
   createdAt,
   updatedAt,
