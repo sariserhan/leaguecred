@@ -79,6 +79,6 @@ export const config = {
    * `/maintenance` itself would otherwise redirect to itself forever.
    */
   matcher: [
-    "/((?!api|_next/static|_next/image|auth|admin|maintenance|sw\\.js|manifest\\.webmanifest|icons|icon|apple-icon|opengraph-image|robots\\.txt|sitemap\\.xml|favicon\\.ico|.*\\.(?:avif|webp|jpg|jpeg|png|svg|ico)).*)",
+    "/((?!api|v1/(?:site|web)/|_next/static|_next/image|auth|admin|maintenance|sw\\.js|manifest\\.webmanifest|icons|icon|apple-icon|opengraph-image|robots\\.txt|sitemap\\.xml|favicon\\.ico|.*\\.(?:avif|webp|jpg|jpeg|png|svg|ico)).*)",
   ],
 };
