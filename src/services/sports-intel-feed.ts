@@ -1,4 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
+import { fetchBroadcasters } from "./intel-reference/broadcasters";
+import { fetchCoaches } from "./intel-reference/coaches";
 import { BY_CODE } from "./sports-intel-feed-catalog";
 
 const pathPattern = /^\/v1\/(site|web)(\/apis\/(?:site\/v[23]|v2|common\/v3)\/sports\/([a-z]+)\/([a-z0-9._-]+)\/(?:scoreboard|summary|news|injuries|standings|statistics|leaders|teams(?:\/\d{1,12}(?:\/(?:schedule|roster|statistics))?)?|athletes\/\d{1,12}(?:\/overview)?))$/;
@@ -31,17 +33,31 @@ function evict(key: string) {
   cache.delete(key);
 }
 
-async function load(target: string): Promise<Entry | number> {
+async function sourceBytes(target: string): Promise<Uint8Array<ArrayBuffer> | number> {
+  if (target === "coaches") {
+    const data = await fetchCoaches();
+    return data.clubs.length ? new TextEncoder().encode(JSON.stringify(data)) : 502;
+  }
+  if (target === "broadcasters") {
+    const data = await fetchBroadcasters();
+    return Object.keys(data.leagues).length ? new TextEncoder().encode(JSON.stringify(data)) : 502;
+  }
   const response = await fetch(target, { headers: { Accept: "application/json" },
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(7500) });
   if (!response.ok || !response.headers.get("content-type")?.includes("json")) {
     await response.body?.cancel();
     return response.status === 429 ? 429 : 502;
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function load(target: string): Promise<Entry | number> {
+  const bytes = await sourceBytes(target);
+  if (typeof bytes === "number") return bytes;
   if (!bytes.length || bytes.length > 4_400_000) return 502;
   const live = /\/(summary|scoreboard)(?:\?|$)/.test(target);
-  const entry = { bytes, expires: Date.now() + (live ? 4000 : 60000) };
+  const reference = target === "coaches" || target === "broadcasters";
+  const entry = { bytes, expires: Date.now() + (reference ? 3600000 : live ? 4000 : 60000) };
   while (used + bytes.length > maxBytes || cache.size >= 256) evict(cache.keys().next().value!);
   cache.set(target, entry);
   used += bytes.length;
@@ -59,7 +75,8 @@ export async function feed(request: Request) {
   if (request.method !== "GET") return error(405);
   const url = new URL(request.url);
   url.searchParams.sort();
-  const target = upstream(url.pathname + url.search);
+  const reference = /^\/v1\/site\/reference\/(coaches|broadcasters)$/.exec(url.pathname);
+  const target = reference && !url.search ? reference[1] : upstream(url.pathname + url.search);
   if (!target) return error(400);
   const hit = cache.get(target);
   const fresh = hit && hit.expires > Date.now();

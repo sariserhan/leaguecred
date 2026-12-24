@@ -25,3 +25,11 @@ it("authenticates before cache hits, retries failures and coalesces simultaneous
   expect(source).toHaveBeenCalledTimes(2);
   expect(source.mock.calls[1][1].headers).toEqual({Accept:"application/json"});
 });
+
+it("only accepts authenticated, fixed reference actions", async () => {
+  const token = "test".repeat(12);
+  vi.stubEnv("SPORTS_INTEL_FEED_TOKEN", token);
+  const url = "https://example.org/v1/site/reference/coaches";
+  expect((await feed(new Request(url))).status).toBe(401);
+  expect((await feed(new Request(url+"?query=custom",{headers:{authorization:"Bearer "+token}}))).status).toBe(400);
+});
