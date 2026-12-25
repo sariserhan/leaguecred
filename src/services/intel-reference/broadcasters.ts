@@ -1,3 +1,4 @@
+import { applyOfficialRights, type OfficialRights } from "./official-rights";
 /**
  * Who shows each league in each country, read from Wikipedia's broadcaster lists (CC BY-SA 4.0,
  * credited on the page). ESPN gives only the American channels; these lists give the rest of the
@@ -114,7 +115,7 @@ export const BROADCAST_PAGES: Readonly<Record<string, BroadcastPage>> = {
 /** `home` is the country whose row came from the domestic table; `from` marks rights not yet started. */
 /** `byHome`: in that country the channel goes by the home club (club, channel), `other` for every other game. */
 export type ByHome = { country: string; clubs: [string, string][]; other: string | null };
-export type Coverage = { page: string; revision: number | null; countries: [string, string[]][]; home?: string; from?: string; byHome?: ByHome; hand?: string; lang?: string; also?: string };
+export type Coverage = { official?: OfficialRights; page: string; revision: number | null; countries: [string, string[]][]; home?: string; from?: string; byHome?: ByHome; hand?: string; lang?: string; also?: string };
 export type Broadcasters = { fetched: string; leagues: Record<string, Coverage>; faults: string[] };
 
 /** Text inside the outermost {{...}} that starts at `i`, and where it ends. */
@@ -536,5 +537,6 @@ export async function fetchBroadcasters({ now = new Date(), fetchImpl = fetch }:
       out.faults.push(`${code}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }));
+  applyOfficialRights(out, now);
   return out;
 }
