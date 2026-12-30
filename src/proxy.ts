@@ -4,51 +4,50 @@ import { sqlClient } from "@/db";
 import { auth } from "@/lib/auth";
 import { shouldServeMaintenance } from "@/lib/site-settings";
 
-/**
- * The maintenance wall.
- *
- * It used to be a call at the top of eight page bodies. That stopped working
- * when those pages became prerenderable: a page that prerenders answers its own
- * body at build time, so the gate was decided once, while maintenance was off,
- * and frozen into the shell — the switch was wired to nothing on / and
- * /fixtures. It also only ever covered the eight pages that remembered to call
- * it; /communities, /recaps, /live-locks and /teams/* never were walled at all.
- *
- * A proxy runs before the cache, on every request, whether or not the route it
- * is protecting was prerendered. That is what a site-wide wall needs to be.
- */
+import { crawlerBudget } from "@/lib/crawler-budget";
+import { SITE_URL } from "@/lib/site-url";
 
-/**
- * Maintenance is off virtually always, so the check has to be cheap. Held for a
- * few seconds in the instance rather than read per request: the difference
- * between a wall going up now and going up within five seconds does not matter,
- * and a query on every request to every page very much does.
- *
- * Correctness never depends on this surviving — an instance that has just
- * started simply reads.
- */
-const SETTINGS_TTL_MS = 5_000;
-let cachedSetting: { readAt: number; enabled: boolean } | null = null;
+const retryAfter = crawlerBudget();
+let openUntil = 0;
+let pending: Promise<boolean> | undefined;
 
-async function maintenanceIsOn(): Promise<boolean> {
-  const now = Date.now();
-  if (cachedSetting && now - cachedSetting.readAt < SETTINGS_TTL_MS) return cachedSetting.enabled;
-
-  try {
+async function readSwitch() {
+  // Never build the internal URL from an untrusted Host or forward cookies.
+  // Preview and local builds must not query the production deployment.
+  if (process.env.VERCEL_ENV !== "production") {
     const [row] = await sqlClient<Array<{ maintenance_enabled: boolean }>>`
       select maintenance_enabled from app_settings where id = 'global'`;
-    cachedSetting = { readAt: now, enabled: row?.maintenance_enabled ?? false };
-  } catch (error) {
-    // Fails open, in the same direction the settings read fails: a database
-    // problem must not raise a wall nobody asked for and nobody can lower.
-    console.error("Maintenance check failed; treating the site as open.", error);
-    cachedSetting = { readAt: now, enabled: false };
+    return row?.maintenance_enabled ?? false;
   }
+  const response = await fetch(SITE_URL + "/api/maintenance-status", {
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000),
+  });
+  if (!response.ok) throw Error("Maintenance status unavailable");
+  const enabled: unknown = await response.json();
+  if (typeof enabled !== "boolean") throw Error("Invalid maintenance status");
+  return enabled;
+}
 
-  return cachedSetting.enabled;
+async function maintenanceIsOn() {
+  if (Date.now() < openUntil) return false;
+  pending ??= readSwitch().then(enabled => {
+    // A stale redirect would bounce visitors back from /maintenance after reopening.
+    if (!enabled) openUntil = Date.now() + 5000;
+    return enabled;
+  }).catch(error => {
+    console.error("Maintenance status check failed", error);
+    return false;
+  }).finally(() => { pending = undefined; });
+  return pending;
 }
 
 export async function proxy(request: NextRequest) {
+  if (request.method === "GET" || request.method === "HEAD") {
+    const delay = retryAfter(request.headers.get("user-agent") ?? "");
+    if (delay) return new NextResponse(null, {
+      status: 429, headers: { "Retry-After": String(delay), "Cache-Control": "private, no-store" },
+    });
+  }
   if (!(await maintenanceIsOn())) return NextResponse.next();
 
   // An admin keeps browsing the real site. Without this the only way out of

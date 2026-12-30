@@ -10,6 +10,22 @@ import type { FixtureProvider, ProviderFixture } from "@/providers/fixtures";
  */
 const LOOKBACK_DAYS = 3;
 
+// A quiet hourly pass needs one indexed eligibility check, not a sync-run
+// insert/update, a fixture load and a settlement scan. Never cache this result:
+// newly finished fixtures can still have picks awaiting a retry.
+export async function hasHourlyWork(now = new Date()) {
+  const since = new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000);
+  const [row] = await sqlClient<Array<{ due: boolean }>>`
+    select exists (
+      select 1 from fixtures where status in ('scheduled', 'live')
+        and kickoff_at between ${since.toISOString()}::timestamptz and ${now.toISOString()}::timestamptz
+    ) or exists (
+      select 1 from picks p join fixtures f on f.id = p.fixture_id
+      where p.result = 'pending' and f.status in ('finished', 'cancelled', 'abandoned')
+    ) as due`;
+  return row?.due ?? true;
+}
+
 type PendingFixture = {
   id: string;
   provider: string;

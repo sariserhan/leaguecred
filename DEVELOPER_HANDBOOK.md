@@ -314,7 +314,7 @@ must get a 404 at `/admin`, and an admin must keep browsing the site while maint
 - `pnpm db:migrate:deploy` is the same step, for running by hand. `DATABASE_URL_UNPOOLED` is
   preferred when set, since a connection pooler is the wrong place for DDL.
 - Bootstrap the first administrator with `pnpm admin:grant you@example.com` after the account exists. There is deliberately no in-product way to promote an account.
-- `/admin` controls maintenance mode, the site banner, and feature flags. Every change applies to all visitors on their next request.
+- `/admin` controls maintenance mode, the site banner, and feature flags. Admin saves invalidate the tagged settings cache. Production checks the public maintenance boolean via the canonical site; a warm proxy can reuse an open result for five seconds. Local and preview proxies check their own database. Use the admin panel rather than direct SQL: out-of-band changes can take up to 65 minutes to reach cached settings.
 - Maintenance mode redirects members and signed-out visitors to `/maintenance`. Admins keep browsing the real site, otherwise maintenance could only be switched off from the database.
 - Feature flags are defined in `src/lib/site-settings.ts` and stored in `feature_flags`. A flag with no stored row falls back to the default in its definition, so a fresh database needs no seeding.
 

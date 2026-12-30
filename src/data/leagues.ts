@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cacheLife, cacheTag } from "next/cache";
+import { LEAGUE_NAV_TAG, SETTINGS_TAG } from "@/lib/site-settings";
 import { cache } from "react";
 
 import { isMatchweekId, isMatchweekSlug } from "@/lib/matchweek-slug";
@@ -51,6 +53,17 @@ type DirectoryRow = {
 };
 
 export async function getLeagueDirectory(userId?: string): Promise<League[]> {
+  return userId ? readDirectory(userId) : publicDirectory();
+}
+
+async function publicDirectory() {
+  "use cache: remote";
+  cacheTag(LEAGUE_NAV_TAG, SETTINGS_TAG);
+  cacheLife({ revalidate: 1800, expire: 3600 });
+  return readDirectory();
+}
+
+async function readDirectory(userId?: string): Promise<League[]> {
   const rankThreshold = await getRankThreshold();
   const currentUserId = userId ?? "";
   const rows = await sqlClient<DirectoryRow[]>`
@@ -119,6 +132,9 @@ export type LeagueTeamCatalog = {
 };
 
 export async function getLeagueTeamCatalog(slug: string): Promise<LeagueTeamCatalog> {
+  "use cache: remote";
+  cacheTag(LEAGUE_NAV_TAG);
+  cacheLife("hours");
   const [teams, imports] = await Promise.all([
     sqlClient<Array<{ id: string; name: string; slug: string; short_name: string; logo_url: string | null }>>`
       select distinct t.id, t.name, t.slug, t.short_name, t.logo_url
@@ -297,6 +313,20 @@ export type LeagueExperienceData = {
 };
 
 export async function getLeagueExperience(slug: string, userId?: string): Promise<LeagueExperienceData | null> {
+  const voterId = await readVoterId();
+  // Even a signed-out visitor may have a private vote. Never share that result.
+  if (userId || voterId) return readExperience(slug, userId, voterId ?? "");
+  return publicExperience(slug);
+}
+
+async function publicExperience(slug: string) {
+  "use cache: remote";
+  cacheTag(LEAGUE_NAV_TAG, SETTINGS_TAG);
+  cacheLife({ revalidate: 300, expire: 600 });
+  return readExperience(slug, undefined, "");
+}
+
+async function readExperience(slug: string, userId: string | undefined, voterId: string): Promise<LeagueExperienceData | null> {
   const rankThreshold = await getRankThreshold();
   const [league] = await sqlClient<LeagueRow[]>`
     select l.id, l.slug, l.name, l.short_name, l.sport, c.name as country, c.code as country_code
@@ -324,7 +354,6 @@ export async function getLeagueExperience(slug: string, userId?: string): Promis
   if (!matchweek) return null;
 
   const viewerId = userId ?? "";
-  const voterId = await readVoterId() ?? "";
   const [fixtureRows, discussionRows, pastFixtureRows, specialistRows, participationRows, pickRows, recordRows, followedRows, currentSeasonLeaderboardRows, careerLeaderboardRows] = await Promise.all([
     sqlClient<Array<{ id: string; kickoff_at: Date; open: boolean; in_slip: boolean; home_id: string; home: string; home_code: string; home_logo_url: string | null; away_id: string; away: string; away_code: string; away_logo_url: string | null; home_votes: number; away_votes: number; viewer_vote: "home" | "away" | null }>>`
       select f.id, f.kickoff_at, (f.kickoff_at > now() and f.status = 'scheduled') as open,

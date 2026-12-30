@@ -79,6 +79,17 @@ export const getTeamSlugByFormerSlug = cache(async function getTeamSlugByFormerS
  * the Sports Intel tabs too (leagues.sports_intel_only), which must never reach the public page.
  */
 export const getTeamProfile = cache(async function getTeamProfile(teamSlug: string, sportsIntel = false): Promise<TeamProfileData | null> {
+  return sportsIntel ? readTeamProfile(teamSlug, true) : publicTeamProfile(teamSlug);
+});
+
+async function publicTeamProfile(teamSlug: string) {
+  "use cache: remote";
+  cacheTag(LEAGUE_NAV_TAG);
+  cacheLife({ revalidate: 900, expire: 1800 });
+  return readTeamProfile(teamSlug, false);
+}
+
+async function readTeamProfile(teamSlug: string, sportsIntel: boolean): Promise<TeamProfileData | null> {
   const [team] = await sqlClient<Array<{ id: string; name: string; slug: string; short_name: string; logo_url: string | null; country: string | null }>>`
     select t.id, t.name, t.slug, t.short_name, t.logo_url, c.name as country
     from teams t left join countries c on c.id = t.country_id
@@ -157,7 +168,7 @@ export const getTeamProfile = cache(async function getTeamProfile(teamSlug: stri
     upcoming: upcomingRows.map(mapFixture),
     recent: recentRows.map(mapFixture),
   };
-});
+}
 
 /**
  * The header menu is built in the root layout, so this runs on every route.
@@ -165,7 +176,7 @@ export const getTeamProfile = cache(async function getTeamProfile(teamSlug: stri
  * inlining them all into every page is what {@link getLeagueNavTeams} avoids.
  */
 export const getLeagueNavOptions = cache(async function getLeagueNavOptions(): Promise<LeagueNavOption[]> {
-  "use cache";
+  "use cache: remote";
   cacheTag(LEAGUE_NAV_TAG);
   // The catalogue moves when a league is enabled or a season rolls over, both
   // of which are rare and neither of which is urgent. The admin action that

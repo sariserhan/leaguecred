@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cacheLife, cacheTag } from "next/cache";
+import { LEAGUE_NAV_TAG } from "@/lib/site-settings";
 import { randomBytes } from "node:crypto";
 import { cache } from "react";
 
@@ -244,6 +246,9 @@ export type LeagueCommunitySummary = {
 };
 
 export async function getLeagueCommunitySummary(leagueSlug: string): Promise<LeagueCommunitySummary> {
+  "use cache: remote";
+  cacheTag(LEAGUE_NAV_TAG);
+  cacheLife({ revalidate: 1800, expire: 3600 });
   const [totals] = await sqlClient<Array<{ members: number; active: number; captains: number; locks: number }>>`
     select count(distinct u.id)::int members,
       count(distinct u.id) filter (where exists(select 1 from picks p where p.user_id=u.id and p.submitted_at>=current_date-interval '7 days'))::int active,

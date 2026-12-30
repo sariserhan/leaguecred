@@ -145,14 +145,7 @@ export function normalizeAdminMessage(value: string | null | undefined, maxLengt
   return collapsed.slice(0, maxLength);
 }
 
-/**
- * Cache tags for the two layout reads that are worth caching.
- *
- * Both are identical for every visitor and change only when an administrator
- * or a job changes them, which is the shape `use cache` is for. The admin
- * actions call `updateTag` on these, so a toggle is live on the next request
- * rather than whenever a duration happens to lapse. The site settings are
- * deliberately absent: see `getSiteSettings`.
- */
+// Admin actions invalidate shared settings and catalogue reads after writes.
+export const SETTINGS_TAG = "site-settings";
 export const FEATURE_FLAGS_TAG = "feature-flags";
 export const LEAGUE_NAV_TAG = "league-nav";

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
 import {
   FEATURE_FLAGS_TAG,
+  SETTINGS_TAG,
   LEAGUE_NAV_TAG,
   BANNER_MESSAGE_MAX_LENGTH,
   MAINTENANCE_MESSAGE_MAX_LENGTH,
@@ -82,8 +83,7 @@ export async function saveSiteSettings(
     return { ok: false, message: "The site settings could not be saved. Please try again." };
   }
 
-  // No updateTag here: the settings are read fresh on every request rather than
-  // cached, precisely so the maintenance switch cannot be left waiting on one.
+  updateTag(SETTINGS_TAG);
   revalidatePath("/", "layout");
   return { ok: true };
 }
