@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { fetchBroadcasters } from "./intel-reference/broadcasters";
 import { fetchCoaches } from "./intel-reference/coaches";
 import { BY_CODE } from "./sports-intel-feed-catalog";
@@ -21,10 +22,11 @@ export function upstream(raw: string) {
 }
 
 // Bounded per-instance cache. Never cache a caller's response at a shared CDN.
-type Entry = { bytes: Uint8Array<ArrayBuffer>; expires: number };
+type Entry = { bytes: Uint8Array<ArrayBuffer>; gzip: boolean; expires: number };
 const cache = new Map<string, Entry>();
 const pending = new Map<string, Promise<Entry | number>>();
 const maxBytes = 16 * 1024 * 1024;
+const MAX_RESPONSE = 4_400_000;
 let used = 0;
 
 function evict(key: string) {
@@ -52,12 +54,15 @@ async function sourceBytes(target: string): Promise<Uint8Array<ArrayBuffer> | nu
 }
 
 async function load(target: string): Promise<Entry | number> {
-  const bytes = await sourceBytes(target);
-  if (typeof bytes === "number") return bytes;
-  if (!bytes.length || bytes.length > 4_400_000) return 502;
+  const source = await sourceBytes(target);
+  if (typeof source === "number") return source;
+  // Vercel refuses a response over 4.5 MB. A month of NBA, NHL or MLB games is 5 to 7 MB, and about a ninth of that compressed.
+  const gzip = source.length > MAX_RESPONSE;
+  const bytes = gzip ? new Uint8Array(gzipSync(source, { level: 1 })) : source;
+  if (!bytes.length || bytes.length > MAX_RESPONSE) return 502;
   const live = /\/(summary|scoreboard)(?:\?|$)/.test(target);
   const reference = target === "coaches" || target === "broadcasters";
-  const entry = { bytes, expires: Date.now() + (reference ? 3600000 : live ? 4000 : 60000) };
+  const entry = { bytes, gzip, expires: Date.now() + (reference ? 3600000 : live ? 4000 : 60000) };
   while (used + bytes.length > maxBytes || cache.size >= 256) evict(cache.keys().next().value!);
   cache.set(target, entry);
   used += bytes.length;
@@ -88,6 +93,7 @@ export async function feed(request: Request) {
     const result = fresh ? hit : await pending.get(target)!;
     if (typeof result === "number") return error(result);
     return new Response(result.bytes, { headers: { ...headers, "Content-Type": "application/json",
+      ...(result.gzip && { "Content-Encoding": "gzip" }),
       "X-Intel-Cache": fresh ? "hit" : "miss" } });
   } catch { return error(502); }
 }
