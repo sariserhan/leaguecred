@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { sqlClient } from "@/db";
 import { getTeamProfile } from "@/data/teams";
 import { readLeague, readLeagues, readTeam, readTopWeek } from "@/services/sports-intel-leagues";
+
+// Public team pages are cached, and Next's cache calls throw outside Next: the reads under them are what is tested.
+vi.mock("next/cache", async (original) => ({ ...(await original<typeof import("next/cache")>()), cacheTag: () => {}, cacheLife: () => {} }));
 
 // The seed's Süper Lig, its season and matchweek, and two of its clubs.
 const superLig = "10000000-0000-4000-8000-000000000001";
