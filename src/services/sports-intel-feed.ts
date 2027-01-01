@@ -4,7 +4,7 @@ import { fetchBroadcasters } from "./intel-reference/broadcasters";
 import { fetchCoaches } from "./intel-reference/coaches";
 import { BY_CODE } from "./sports-intel-feed-catalog";
 
-const pathPattern = /^\/v1\/(site|web)(\/apis\/(?:site\/v[23]|v2|common\/v3)\/sports\/([a-z]+)\/([a-z0-9._-]+)\/(?:scoreboard|summary|news|injuries|standings|statistics|leaders|teams(?:\/\d{1,12}(?:\/(?:schedule|roster|statistics))?)?|athletes\/\d{1,12}(?:\/overview)?))$/;
+const pathPattern = /^\/v1\/(site|web)(\/apis\/(?:site\/v[23]|v2|common\/v3)\/sports\/([a-z]+)\/([a-z0-9._-]+)\/(?:scoreboard|summary|news|injuries|standings|statistics|leaders|teams(?:\/\d{1,12}(?:\/(?:schedule|roster|statistics|depthcharts))?)?|athletes\/\d{1,12}(?:\/overview)?))$/;
 const params = new Set(["dates", "limit", "groups", "team", "fixture", "event", "week", "seasontype", "season"]);
 
 export function upstream(raw: string) {

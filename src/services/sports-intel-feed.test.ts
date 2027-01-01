@@ -7,6 +7,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 it("accepts the catalog and rejects arbitrary paths, leagues and query strings", () => {
   for (const l of LEAGUES) expect(upstream("/v1/site/apis/site/v2/sports/"+l.s+"/"+l.l+"/scoreboard")).toBeTruthy();
+  expect(upstream("/v1/site/apis/site/v2/sports/football/nfl/teams/4/depthcharts")).toBe("https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/4/depthcharts");
   for (const path of ["//example.com", "/v1/site/apis/site/v2/sports/soccer/nba/news", "/v1/site/apis/site/v2/sports/soccer/eng.1/news?url=https://example.com"])
     expect(upstream(path)).toBeNull();
 });
